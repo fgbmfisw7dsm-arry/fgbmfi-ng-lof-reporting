@@ -1,0 +1,119 @@
+# FGBMFI Nigeria LOF Reporting App — Implementation Plan
+
+**Project:** FGBMFI Nigeria LOF Reporting App
+**Version:** 1.0 (current baseline)
+**Repository:** `fgbmfisw7dsm-arry/fgbmfi-ng-lof-reporting`
+**Last Updated:** Sep 14, 2026
+
+---
+
+## Session Log
+
+### Session 1 — Sep 14, 2026: Documentation + Security & Config Hardening
+
+**Goal:** Bring the repo up to the same operational standard as the sibling FGBMFI projects (EMS / RMM / SMS-LMS), verify codebase integrity, and fix two configuration issues before the next wave of updates.
+
+#### What Was Delivered
+
+| Item | Type | Status |
+|------|------|--------|
+| `AGENTS.md` | AI operational context (stack, architecture, scoping, RBAC, conventions, security checklist) | ✅ Created |
+| `ARCHITECTURE.md` | System architecture + DB design + RBAC + scoping model + v2 roadmap | ✅ Created |
+| `IMPLEMENTATION_PLAN.md` | This file — feature history, session log, phased roadmap | ✅ Created |
+| `README.md` | Replaced AI Studio boilerplate with project-specific usage/setup | ✅ Rewritten |
+| `vite-env.d.ts` | Vite + `ImportMetaEnv` typing for `VITE_SUPABASE_*` | ✅ Created |
+| `.env.example` | Committed env template (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) | ✅ Created |
+| `.env.local` | Local real values (git-ignored) | ✅ Updated |
+| `services/supabaseClient.ts` | Hardcoded creds → env vars + fail-fast config guard | ✅ Migrated |
+| `.gitignore` | Added `exit` / `exit.pub` | ✅ Updated |
+| Git index | `git rm --cached exit exit.pub` (keys untracked, remain on disk) | ✅ Done |
+
+#### Verification
+- `npm install` ✅
+- `npm run lint` (tsc `--noEmit`) ✅ 0 errors
+- `npm run build` ✅ (Vite 5.4.21, 468 modules; benign chunk-size warning)
+
+#### Decisions
+- Documentation follows the `fgbmfi-ems` / `fgbmfi-ng-rmm-app` pattern (same React/Vite/Supabase stack).
+- SSH keys removed from git tracking **without** rotation (old key remains in commit history — rotation advisable later).
+- Full `supabase_schema.sql` versioning deferred to a later session (schema inferred from `apiService`; exact DDL lives in Supabase dashboard).
+
+#### Blockers / User Actions
+- **[REQUIRED before push]** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in **Vercel → Project → Settings → Environment Variables** (Production + Preview) using the values currently in `.env.local`.
+- Provide the live Vercel URL to fill in `AGENTS.md` / `README.md`.
+
+#### Next Steps
+1. Push Session 1 changes to `origin/main` (after Vercel env vars are set).
+2. Phase A hardening items below.
+
+---
+
+## Feature History (git log → module map)
+
+| Module | Feature | Landed commits |
+|--------|---------|----------------|
+| Auth / Login | Username-or-email login, login UX, password visibility, connection reset | `11d3ad9`, `d8deaf9`, `7e3cf19`, `c1aa8ae` |
+| User Management | Officer registry CRUD, archive (soft-delete), deactivate/reactivate | `f70ca26`, `d6afd87`, `6f99e2a` |
+| Reports (My Reports) | Delete-my-submission, report scoping, office events reports, standardized updates | `9555bcb`, `45a6778`, `f86dd12`, `008ea4a`-`4e4d40c` |
+| Reports (Matrix) | Summary Events Matrix alignment | `dc699c9` |
+| Admin | Year-end update, admin maintenance (archive validation / scoped wipe / clear all) | `c97c15f`, `450bfcf` |
+| Access | Access to ENDs (National Executive Council) corrections | `00132f3` |
+| Build fix | Phantom-legacy-file neutralisation (Vercel deploy errors) | `f03ec6d`, `bc5e7fb` |
+
+---
+
+## Current-State Inventory (v1.0)
+
+| Area | Status |
+|------|--------|
+| Auth (Supabase Auth + `profiles`, 13 roles, realtime heartbeat) | ✅ Working |
+| Login (username-or-email, reset connection) | ✅ Working |
+| Dashboard (totals, growth trend, breakdown drill-down) | ✅ Working |
+| Forms (event outcome entry; membership field for CP) | ✅ Working |
+| Reports (aggregated summary, matrix, edits/deletes, PDF/CSV/Excel) | ✅ Working |
+| Admin (org setup, officer lifecycle, year-end maintenance) | ✅ Working |
+| Manuals + Change Password | ✅ Working |
+| Config via env vars (`VITE_SUPABASE_*`) | ✅ Session 1 |
+| Repository hygiene (SSH keys out of tracking) | ✅ Session 1 |
+| Versioned `supabase_schema.sql` | ⬜ Pending |
+| Password hardening (no fixed `123456`) | ⬜ Pending |
+| Pagination / aggregate RPCs | ⬜ Pending |
+
+---
+
+## Phased Roadmap
+
+### Phase A — Hardening (recommended next)
+| Task | Effort | Status |
+|------|--------|--------|
+| Commit `supabase_schema.sql` (DDL + RLS policies) | 3 hrs | ⬜ |
+| Enforce password change on first login / after admin reset | 6 hrs | ⬜ |
+| Trim `console.log` noise in `AuthProvider` / `LoginScreen` / `apiService` | 2 hrs | ⬜ |
+| Remove legacy stubs only if build stays green without them | 2 hrs | ⬜ |
+| Reduce bundle size (code-split `jspdf` / `xlsx` imports) | 4 hrs | ⬜ |
+
+### Phase B — Scale & Performance
+| Task | Effort | Status |
+|------|--------|--------|
+| Paginate registry loads or replace with aggregate RPCs | 12 hrs | ⬜ |
+| Optional TanStack Query for request dedup / cache | 12 hrs | ⬜ |
+| Scope realtime to minimal payload | 2 hrs | ⬜ |
+
+### Phase C — Feature Growth
+| Task | Effort | Status |
+|------|--------|--------|
+| Year-end approval / sign-off workflow for reports | 16 hrs | ⬜ |
+| Report notifications (message on new submission) | 8 hrs | ⬜ |
+| Multi-sheet Excel exports (beyond events matrix) | 8 hrs | ⬜ |
+
+---
+
+## Session Log Rules
+- **Every session:** append a dated entry to the Session Log above.
+- Record: what shipped, files touched, decisions, blockers, next steps.
+- Keep feature table + inventory current.
+- Update `AGENTS.md` only for durable architecture/convention changes.
+
+---
+
+*Living document — update status as sessions progress.*
