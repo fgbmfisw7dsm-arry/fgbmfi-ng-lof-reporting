@@ -1,7 +1,7 @@
 import React, { useState, useContext, useEffect, useRef } from 'react';
 import { AuthContext } from '../../context/AuthContext';
 import Icon from '../ui/Icon';
-import { LOGO_BASE64, ROLES } from '../../constants';
+import { LOGO_URL, ROLES } from '../../constants';
 import { supabase } from '../../services/supabaseClient';
 import { apiService } from '../../services/apiService';
 import { Role } from '../../types';
@@ -95,7 +95,7 @@ const LoginScreen: React.FC = () => {
     <div className="flex items-center justify-center min-h-screen bg-gray-50 px-4">
       <div className="w-full max-w-md p-10 space-y-8 bg-white rounded-3xl shadow-xl border border-gray-100">
         <div className="text-center">
-            <img src={LOGO_BASE64} alt="FGBMFI Logo" className="w-24 h-24 mx-auto mb-6 object-contain" />
+            <img src={LOGO_URL} alt="FGBMFI Logo" className="w-24 h-24 mx-auto mb-6 object-contain" />
           <h1 className="text-2xl font-black text-fgbmfi-blue tracking-tighter">FGBMFI Nigeria</h1>
           <h2 className="text-sm font-bold text-gray-400 uppercase tracking-widest">LOF Reporting System</h2>
         </div>
