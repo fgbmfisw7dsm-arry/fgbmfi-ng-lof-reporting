@@ -406,25 +406,64 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
                 </div>
             )}
 
-            <div className="p-6 border-b flex justify-between items-center">
-                 <div className="flex items-center space-x-4">
+            <div className="p-6 border-b flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-center">
+                 <div className="flex flex-wrap items-center gap-4">
                     <h3 className="text-sm font-black text-gray-400 uppercase tracking-widest">Officer Registry</h3>
-                    <div className="h-4 w-[1px] bg-gray-200"></div>
-                    <button 
-                        onClick={() => setShowArchived(!showArchived)}
-                        className={`text-[10px] font-black uppercase tracking-tight px-3 py-1 rounded-full transition-all ${
-                            showArchived 
-                            ? 'bg-orange-100 text-orange-700 border border-orange-200' 
-                            : 'bg-gray-100 text-gray-500 border border-gray-200 hover:bg-gray-200'
-                        }`}
+                    <div className="h-4 w-[1px] bg-gray-200 hidden sm:block"></div>
+                    <div
+                        role="tablist"
+                        aria-label="Registry view"
+                        className="flex rounded-full bg-gray-100 p-1 border border-gray-200"
                     >
-                        {showArchived ? 'Viewing Archived' : 'Show Archived'}
-                    </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={!showArchived}
+                            onClick={() => setShowArchived(false)}
+                            className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-tight transition-all ${
+                                !showArchived
+                                ? 'bg-white text-fgbmfi-blue shadow-sm'
+                                : 'text-gray-500 hover:text-gray-700'
+                            }`}
+                        >
+                            Active Officers
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={showArchived}
+                            onClick={() => setShowArchived(true)}
+                            className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-tight transition-all ${
+                                showArchived
+                                ? 'bg-orange-500 text-white shadow-sm'
+                                : 'text-gray-500 hover:text-orange-600'
+                            }`}
+                        >
+                            Archived
+                        </button>
+                    </div>
                  </div>
-                 <button onClick={() => { setEditingUser(null); setModalOpen(true); }} className="px-5 py-2.5 bg-fgbmfi-blue text-white text-xs font-black rounded-2xl shadow-lg flex items-center transition-transform hover:scale-105">
+                 <button onClick={() => { setEditingUser(null); setModalOpen(true); }} className="px-5 py-2.5 bg-fgbmfi-blue text-white text-xs font-black rounded-2xl shadow-lg flex items-center transition-transform hover:scale-105 self-start sm:self-auto">
                     <Icon name="plus" className="w-3 h-3 mr-2" /> Add New Officer
                  </button>
             </div>
+
+            {showArchived && (
+                <div className="px-6 py-3 bg-orange-50 border-b border-orange-100 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[10px] font-black uppercase tracking-tight text-orange-700">
+                        Viewing archive — former officers only. They cannot sign in; their reports are preserved.
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setShowArchived(false)}
+                        className="flex items-center text-[10px] font-black uppercase tracking-widest text-orange-700 bg-white border border-orange-200 px-4 py-2 rounded-xl hover:bg-orange-100 transition-colors"
+                    >
+                        <Icon name="arrow-down" className="w-3 h-3 mr-2 rotate-90" />
+                        Back to Active Officers
+                    </button>
+                </div>
+            )}
+
 
             <UserRegistryToolbar
                 query={query}
