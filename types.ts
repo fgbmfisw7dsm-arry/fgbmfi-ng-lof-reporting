@@ -78,9 +78,35 @@ export interface EventReport {
   offering: number;
   membershipIntention: number;
   membershipCount?: number; // Added for Chapter reports
+  remarks?: string; // Officer comment/observation on this single submission
   chapterId?: string; // Legacy support
   isLegacy?: boolean;
 }
+
+/**
+ * Monthly summary observation written by the officer posted at a unit.
+ * Rendered as the final row of that level's report (one row per unit/month).
+ */
+export interface LevelObservation {
+  id: string;
+  unitId: string;
+  authorId: string;
+  authorName: string;
+  officerRole: Role;
+  periodMonth: string; // ISO date for the 1st of the month (YYYY-MM-01)
+  remarks: string;
+  updatedAt?: string;
+}
+
+/** Roles that file reports and may therefore write their level's observation. */
+export const POSTING_ROLES: Role[] = [
+  Role.NATIONAL_PRESIDENT,
+  Role.REGIONAL_VICE_PRESIDENT,
+  Role.DISTRICT_COORDINATOR,
+  Role.NATIONAL_DIRECTOR,
+  Role.FIELD_REPRESENTATIVE,
+  Role.CHAPTER_PRESIDENT,
+];
 
 // Legacy type to prevent build errors from phantom files
 export interface ChapterMonthlyReport {

@@ -1,4 +1,4 @@
-import { Role, DashboardStats, EventReport, User, Region, District, Zone, Area, Chapter, EventType } from '../types';
+import { Role, DashboardStats, EventReport, LevelObservation, User, Region, District, Zone, Area, Chapter, EventType } from '../types';
 import { supabase, supabaseUrl, supabaseKey } from './supabaseClient';
 import { createClient } from '@supabase/supabase-js';
 
@@ -24,6 +24,62 @@ const resolveScopeIds = async (currentUser?: User): Promise<string[] | null> => 
     if (!currentUser.unitId) return [];
     const { descendantIds } = await apiService.getAllDescendantIds(currentUser.unitId);
     return descendantIds;
+};
+
+const mapLevelObservation = (o: any): LevelObservation => ({
+    id: o.id,
+    unitId: o.unit_id,
+    authorId: o.author_id,
+    authorName: o.author_name || '',
+    officerRole: o.officer_role as Role,
+    periodMonth: o.period_month,
+    remarks: o.remarks || '',
+    updatedAt: o.updated_at
+});
+
+/** Normalises a month input ('YYYY-MM' or 'YYYY-MM-DD') to the 1st of that month. */
+const normalizeMonth = (periodMonth: string): string => {
+    const match = /^(\d{4})-(\d{2})/.exec((periodMonth || '').trim());
+    if (!match) throw new Error("A valid reporting month is required.");
+    return `${match[1]}-${match[2]}-01`;
+};
+
+const monthStart = (isoDate?: string): string | null => {
+    if (!isoDate) return null;
+    const match = /^(\d{4})-(\d{2})/.exec(isoDate.trim());
+    return match ? `${match[1]}-${match[2]}-01` : null;
+};
+
+const isMissingObservationSchema = (error: any): boolean => {
+    const message = (error?.message || '').toLowerCase();
+    return error?.code === '42P01'
+        || error?.code === 'PGRST205'
+        || message.includes('could not find the table')
+        || message.includes('does not exist');
+};
+
+/**
+ * The reports module stays live during the deploy window: if the remarks column
+ * has not been added yet, the write is retried without it instead of failing.
+ */
+const isMissingRemarksColumn = (error: any): boolean => {
+    const message = (error?.message || '').toLowerCase();
+    return (error?.code === 'PGRST204' || error?.code === '42703')
+        && message.includes('remarks');
+};
+
+const observationWriteError = (error: any): Error => {
+    const message = (error?.message || '').toLowerCase();
+    if (isMissingObservationSchema(error)) {
+        return new Error("Level observations are not enabled on this database yet. Run supabase/level_observations.sql in the Supabase SQL Editor, then retry.");
+    }
+    if (error?.code === '42501' || message.includes('row-level security')) {
+        return new Error("Action Blocked: you can only record an observation for your own office or chapter.");
+    }
+    if (error?.code === '23514' || message.includes('check constraint')) {
+        return new Error("Observation rejected: use a valid month and between 1 and 2,000 characters.");
+    }
+    return new Error(`Observation Sync Failed: ${error?.message || 'Unknown error'}`);
 };
 
 export const apiService = {
@@ -320,9 +376,7 @@ export const apiService = {
       throw new Error("Update failed: Missing report ID.");
     }
 
-    const { error, status } = await supabase
-      .from('event_reports')
-      .update({
+    const payload: any = {
         event_type: report.eventType,
         date_of_event: report.dateOfEvent,
         attendance: Number(report.attendance || 0),
@@ -331,9 +385,23 @@ export const apiService = {
         holy_ghost_baptism: Number(report.holyGhostBaptism || 0),
         membership_intention: Number(report.membershipIntention || 0),
         offering: Number(report.offering || 0),
-        membership_count: Number(report.membershipCount || 0)
-      })
+        membership_count: Number(report.membershipCount || 0),
+        remarks: (report.remarks || '').trim() || null
+    };
+
+    const runUpdate = (body: any) => supabase
+      .from('event_reports')
+      .update(body)
       .eq('id', reportId);
+
+    let { error, status } = await runUpdate(payload);
+
+    // Deploy-window fallback: the row still saves, the comment is dropped.
+    if (error && isMissingRemarksColumn(error)) {
+      console.warn('event_reports.remarks is not deployed yet; updating without the comment.');
+      const { remarks, ...withoutRemarks } = payload;
+      ({ error, status } = await runUpdate(withoutRemarks));
+    }
     
     if (error) {
       console.error('Supabase Update Error:', error);
@@ -545,6 +613,7 @@ export const apiService = {
             holyGhostBaptism: r.holy_ghost_baptism || 0,
             membershipIntention: r.membership_intention || 0,
             offering: Number(r.offering || 0),
+            remarks: r.remarks || '',
             date: d,
             isEvent: true,
             eventType: r.event_type
@@ -593,8 +662,111 @@ export const apiService = {
         holyGhostBaptism: r.holy_ghost_baptism || 0, 
         membershipIntention: r.membership_intention || 0, 
         offering: Number(r.offering || 0),
-        membershipCount: r.membership_count || 0
+        membershipCount: r.membership_count || 0,
+        remarks: r.remarks || ''
     }));
+  },
+
+  /**
+   * Level observations for a unit subtree, aligned to whole months.
+   * SECURITY: the requested unit is clamped to the caller's downward scope,
+   * exactly like getEventReports. RLS remains the authoritative gate.
+   */
+  getLevelObservations: async (f: { unitId?: string; startDate?: string; endDate?: string }, user?: User): Promise<LevelObservation[]> => {
+      const requestedUnitId = (f.unitId || user?.unitId || '').trim().toUpperCase();
+      if (!requestedUnitId) return [];
+
+      let targetUnitId = requestedUnitId;
+      if (user && user.unitId.trim().toUpperCase() !== 'NATIONAL') {
+          const authorized = await apiService.getAllDescendantIds(user.unitId);
+          if (!authorized.descendantIds.includes(targetUnitId)) {
+              targetUnitId = user.unitId.trim().toUpperCase();
+          }
+      }
+
+      const { descendantIds } = await apiService.getAllDescendantIds(targetUnitId);
+      if (descendantIds.length === 0) return [];
+
+      let q = supabase
+          .from('level_observations')
+          .select('*')
+          .in('unit_id', descendantIds)
+          .limit(REGISTRY_LIMIT);
+
+      const fromMonth = monthStart(f.startDate);
+      const toMonth = monthStart(f.endDate);
+      if (fromMonth) q = q.gte('period_month', fromMonth);
+      if (toMonth) q = q.lte('period_month', toMonth);
+
+      const { data, error } = await q.order('period_month', { ascending: true });
+      if (error) {
+          // A database without the new table must never break the Reports page.
+          if (isMissingObservationSchema(error)) return [];
+          throw error;
+      }
+      return (data || []).map(mapLevelObservation);
+  },
+
+  getLevelObservation: async (unitId: string, periodMonth: string): Promise<LevelObservation | null> => {
+      const normalizedUnitId = (unitId || '').trim().toUpperCase();
+      if (!normalizedUnitId) return null;
+
+      const { data, error } = await supabase
+          .from('level_observations')
+          .select('*')
+          .eq('unit_id', normalizedUnitId)
+          .eq('period_month', normalizeMonth(periodMonth))
+          .maybeSingle();
+
+      if (error) {
+          if (isMissingObservationSchema(error)) return null;
+          throw error;
+      }
+      return data ? mapLevelObservation(data) : null;
+  },
+
+  saveLevelObservation: async (input: { unitId: string; periodMonth: string; remarks: string }, user?: User) => {
+      if (!user) throw new Error("You must be signed in to record an observation.");
+
+      const normalizedUnitId = (input.unitId || '').trim().toUpperCase();
+      if (!normalizedUnitId || normalizedUnitId !== (user.unitId || '').trim().toUpperCase()) {
+          throw new Error("Action Blocked: you can only record an observation for your own office or chapter.");
+      }
+
+      const text = (input.remarks || '').trim();
+      if (!text) throw new Error("Enter the observation before saving.");
+      if (text.length > 2000) throw new Error("Observation is too long (maximum 2,000 characters).");
+
+      const { error } = await supabase.from('level_observations').upsert({
+          unit_id: normalizedUnitId,
+          author_id: user.id,
+          author_name: user.name,
+          officer_role: user.role,
+          period_month: normalizeMonth(input.periodMonth),
+          remarks: text,
+          updated_at: new Date().toISOString()
+      }, { onConflict: 'unit_id,period_month' });
+
+      if (error) throw observationWriteError(error);
+      return true;
+  },
+
+  deleteLevelObservation: async (unitId: string, periodMonth: string, user?: User) => {
+      if (!user) throw new Error("You must be signed in to remove an observation.");
+
+      const normalizedUnitId = (unitId || '').trim().toUpperCase();
+      if (!normalizedUnitId || normalizedUnitId !== (user.unitId || '').trim().toUpperCase()) {
+          throw new Error("Action Blocked: you can only remove an observation for your own office or chapter.");
+      }
+
+      const { error } = await supabase
+          .from('level_observations')
+          .delete()
+          .eq('unit_id', normalizedUnitId)
+          .eq('period_month', normalizeMonth(periodMonth));
+
+      if (error) throw observationWriteError(error);
+      return true;
   },
 
   archiveReportsByScope: async (scope: any, unitId: string, fromYear: number, toYear: number) => {
@@ -631,7 +803,7 @@ export const apiService = {
   },
 
   submitEventReport: async (r: any) => {
-    const { error } = await supabase.from('event_reports').insert({ 
+    const payload: any = {
         reporting_officer_id: r.reportingOfficerId, 
         unit_id: r.unitId.trim().toUpperCase(), 
         officer_role: r.officerRole, 
@@ -643,8 +815,19 @@ export const apiService = {
         holy_ghost_baptism: Number(r.holyGhostBaptism || 0), 
         membership_intention: Number(r.membershipIntention || 0), 
         membership_count: Number(r.membershipCount || 0),
-        offering: Number(r.offering || 0) 
-    });
+        offering: Number(r.offering || 0),
+        remarks: (r.remarks || '').trim() || null
+    };
+
+    let { error } = await supabase.from('event_reports').insert(payload);
+
+    // Deploy-window fallback: the report still saves, the comment is dropped.
+    if (error && isMissingRemarksColumn(error)) {
+        console.warn('event_reports.remarks is not deployed yet; saving without the comment.');
+        const { remarks, ...withoutRemarks } = payload;
+        ({ error } = await supabase.from('event_reports').insert(withoutRemarks));
+    }
+
     if (error) throw error;
   },
 

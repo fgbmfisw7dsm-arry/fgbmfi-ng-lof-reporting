@@ -88,7 +88,11 @@ const UserManualPage: React.FC = () => {
         addBullet("Action: Select the Date of Event and Event Type (e.g., Seminar, Rally, Chapter Meeting).");
         addBullet("Outcome Data: Fill in figures for Attendance, First Timers, Salvations, Holy Ghost Baptism, and Offering.");
         addBullet("Chapter Presidents: You will see an additional 'Membership Count' field. Enter your current total chapter membership here.");
+        addBullet("Comments / Observations: Optionally add a note about the event (highlights, challenges, follow-up needed) before submitting.");
         addBullet("Submit: Click Submit Event Report. Numeric fields auto-select when clicked for easier entry.");
+        addSubTitle("Monthly Level Observation");
+        addBullet("A separate card below the event form records your summary observation for the selected month.");
+        addBullet("Choose the Reporting Month, write your observation, and click Save Observation. This is what appears as the last row of your level's report.");
         y += 5;
 
         addSectionTitle("4. Viewing Reports (My Reports)");
@@ -98,6 +102,8 @@ const UserManualPage: React.FC = () => {
         addBullet("This table shows a roll-up of data for all units under your supervision.");
         addBullet("Membership Logic: The 'Membership' column shows the sum of the LATEST reported count from each chapter in your scope.");
         addBullet("Scope Rows: Specific row for your own office's events combined with totals from subordinate units.");
+        addBullet("Level Observation: The final row of the report shows the monthly summary observation written by the officer for the unit being viewed. Officers can add or edit their own observation directly from that row.");
+        addBullet("Observations & Comments: Expand the panel below the table to read observations from subordinate levels and the comments attached to individual submissions.");
 
         addSubTitle("Summary Events Matrix");
         addBullet("View a heatmap of activity types (Seminars, Rallies, etc.) across your entire jurisdiction.");
@@ -184,8 +190,16 @@ const UserManualPage: React.FC = () => {
         <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
             <li><strong>Action:</strong> Select the <strong>Date of Event</strong> and <strong>Event Type</strong> (e.g., Seminar, Rally, Chapter Meeting). Fill in the outcome figures.</li>
             <li><strong>Chapter Presidents:</strong> You will see an additional <strong>Membership Count</strong> field. Enter your current total chapter membership here.</li>
+            <li><strong>Comments / Observations:</strong> Add an optional note about the event — highlights, challenges, or follow-up needed.</li>
             <li><strong>Submit:</strong> Click <strong>Submit Event Report</strong>.</li>
             <li><em>Note: Numeric fields auto-select when clicked for easier typing.</em></li>
+        </ul>
+
+        <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Monthly Level Observation</h3>
+        <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
+            <li>A separate card below the event form records your <strong>summary observation for the selected month</strong>.</li>
+            <li>Choose the <strong>Reporting Month</strong>, write your observation, and click <strong>Save Observation</strong>.</li>
+            <li>This observation becomes the <strong>last row</strong> of your level's report and is included in PDF/CSV exports.</li>
         </ul>
 
         <h2 style={{color: '#B71C1C', fontSize: '20px', marginTop: '24px', marginBottom: '12px', fontWeight: 'bold'}}>4. Viewing Reports (My Reports)</h2>
@@ -197,6 +211,14 @@ const UserManualPage: React.FC = () => {
             <li><strong>Membership Logic:</strong> The "Membership" column displays the sum of the <strong>LATEST</strong> reported count from each chapter within your scope.</li>
             <li><strong>Scope Rows:</strong> You will see a specific row for your own office's events (e.g., "Area Events" or "District Events") combined with the totals from your subordinate units.</li>
             <li><strong>Totals:</strong> A highlighted <strong>TOTAL</strong> row at the bottom sums up all columns.</li>
+            <li><strong>Level Observation:</strong> The final row of the report shows the monthly summary observation written by the officer for the unit being viewed. Officers can add or edit their own observation directly from that row.</li>
+        </ul>
+
+        <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Observations &amp; Comments</h3>
+        <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
+            <li>Expand the panel below the summary table to read observations written by subordinate levels.</li>
+            <li>It also lists the comments attached to individual submissions, with the unit, level, date, and event type.</li>
+            <li>Both sections are included when you export the report to PDF or CSV.</li>
         </ul>
 
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Summary Events Matrix</h3>

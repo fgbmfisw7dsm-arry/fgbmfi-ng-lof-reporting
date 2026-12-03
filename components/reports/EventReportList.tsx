@@ -57,6 +57,14 @@ const EventReportList: React.FC<EventReportListProps> = ({ reports, onEdit, onDe
                   </td>
                   <td className="px-6 py-4 text-sm font-black text-fgbmfi-blue border-b border-gray-50">
                     {report.eventType}
+                    {report.remarks?.trim() && (
+                      <p
+                        className="text-[11px] font-medium text-gray-500 mt-1 max-w-xs truncate normal-case tracking-normal"
+                        title={report.remarks}
+                      >
+                        {report.remarks}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-4 text-sm font-bold text-gray-600 border-b border-gray-50 text-center">
                     {report.attendance}

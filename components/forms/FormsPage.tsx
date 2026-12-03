@@ -1,7 +1,8 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AuthContext } from '../../context/AuthContext';
-import { Role } from '../../types';
+import { POSTING_ROLES, Role } from '../../types';
 import EventReportForm from './EventReportForm';
+import LevelObservationCard from './LevelObservationCard';
 import { apiService } from '../../services/apiService';
 import Icon from '../ui/Icon';
 
@@ -84,8 +85,11 @@ const FormsPage: React.FC = () => {
           </div>
         )}
       </div>
-      <div className="max-w-4xl mx-auto">
+      <div className="max-w-4xl mx-auto space-y-8">
         <EventReportForm />
+        {POSTING_ROLES.includes(user.role) && (
+          <LevelObservationCard unitId={user.unitId} unitLabel={unitName} />
+        )}
       </div>
     </div>
   );

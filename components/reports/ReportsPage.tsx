@@ -3,7 +3,10 @@ import ReportTable from './ReportTable';
 import SummaryEventsMatrix from './SummaryEventsMatrix';
 import EventReportList from './EventReportList';
 import EventReportForm from '../forms/EventReportForm';
-import { Role, EventReport, Region, District, Zone, Area, Chapter } from '../../types';
+import LevelObservationCard from '../forms/LevelObservationCard';
+import LevelObservationPanel from './LevelObservationPanel';
+import ReportsAppendix from './ReportsAppendix';
+import { Role, EventReport, LevelObservation, POSTING_ROLES, Region, District, Zone, Area, Chapter } from '../../types';
 import { AuthContext } from '../../context/AuthContext';
 import { DataContext } from '../../context/DataContext';
 import { apiService } from '../../services/apiService';
@@ -11,12 +14,35 @@ import { exportService } from '../../services/exportService';
 import { ReportFiltersSection } from './ReportFiltersSection';
 import Icon from '../ui/Icon';
 
+const localMonth = (date: Date = new Date()): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+
+const formatMonthLabel = (value: string): string => {
+  const [year, month] = (value || '').slice(0, 7).split('-').map(Number);
+  if (!year || !month) return value;
+  return new Date(year, month - 1, 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+};
+
+const findUnitName = (
+  registry: { regions: Region[]; districts: District[]; zones: Zone[]; areas: Area[]; chapters: Chapter[] },
+  unitId: string
+): string => {
+  const key = (unitId || '').trim().toUpperCase();
+  const allUnits = [...registry.chapters, ...registry.areas, ...registry.zones, ...registry.districts, ...registry.regions];
+  const found = allUnits.find(unit => unit.id.trim().toUpperCase() === key);
+  if (found) return found.name;
+  if (key === 'NATIONAL') return 'National Headquarters';
+  return unitId;
+};
+
 const ReportsPage: React.FC = () => {
   const { user } = useContext(AuthContext);
   const { dataVersion, refreshData } = useContext(DataContext);
   const [reports, setReports] = useState<any[]>([]);
   const [eventReports, setEventReports] = useState<EventReport[]>([]);
   const [myEventReports, setMyEventReports] = useState<EventReport[]>([]);
+  const [levelObservations, setLevelObservations] = useState<LevelObservation[]>([]);
+  const [observationEditorOpen, setObservationEditorOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeView, setActiveView] = useState<'detailed' | 'matrix' | 'my-submissions'>('detailed');
   const [editingReport, setEditingReport] = useState<EventReport | null>(null);
@@ -98,15 +124,29 @@ const ReportsPage: React.FC = () => {
       if (user) {
         setLoading(true);
         try {
-            const [chapterReportsData, eventReportsData, myReportsData] = await Promise.all([
+            const requestedScopeUnitId = (filters.chapterId || filters.areaId || filters.zoneId || filters.districtId || filters.regionId || user.unitId || '').trim().toUpperCase();
+            const observationsPromise = apiService
+                .getLevelObservations({
+                    unitId: requestedScopeUnitId,
+                    startDate: filters.startDate,
+                    endDate: filters.endDate,
+                }, user)
+                .catch((obsErr) => {
+                    console.warn("Level observation fetch skipped:", obsErr);
+                    return [] as LevelObservation[];
+                });
+
+            const [chapterReportsData, eventReportsData, myReportsData, observationsData] = await Promise.all([
                 apiService.getChapterReports(filters, user),
                 apiService.getEventReports(filters, user),
-                apiService.getEventReports({ ...filters, reportingOfficerId: user.id }, user)
+                apiService.getEventReports({ ...filters, reportingOfficerId: user.id }, user),
+                observationsPromise
             ]);
             if (mounted) {
                 setReports(chapterReportsData);
                 setEventReports(eventReportsData);
                 setMyEventReports(myReportsData);
+                setLevelObservations(observationsData);
                 setLoading(false);
             }
         } catch (err) {
@@ -358,6 +398,54 @@ const ReportsPage: React.FC = () => {
     return { unit: finalUnit, title: `FGBMFI Nigeria LOF - ${finalUnit}`, subTitle: `${targetOffice} | ${finalUnit}` };
   }, [filters, user, orgRegistry]);
 
+  // The unit whose report is being viewed (same precedence as apiService).
+  const scopeUnitId = (filters.chapterId || filters.areaId || filters.zoneId || filters.districtId || filters.regionId || user?.unitId || '').trim().toUpperCase();
+
+  const scopeObservations = useMemo(() => levelObservations
+      .filter(o => o.unitId.trim().toUpperCase() === scopeUnitId)
+      .map(o => ({ periodLabel: formatMonthLabel(o.periodMonth), text: o.remarks })),
+      [levelObservations, scopeUnitId]);
+
+  const canEditObservation = !!user
+      && POSTING_ROLES.includes(user.role)
+      && scopeUnitId === (user.unitId || '').trim().toUpperCase();
+
+  const appendixObservations = useMemo(() => levelObservations
+      .filter(o => o.unitId.trim().toUpperCase() !== scopeUnitId)
+      .map(o => ({
+          id: o.id,
+          unitName: findUnitName(orgRegistry, o.unitId),
+          level: o.officerRole,
+          periodLabel: formatMonthLabel(o.periodMonth),
+          text: o.remarks,
+      })),
+      [levelObservations, scopeUnitId, orgRegistry]);
+
+  const appendixComments = useMemo(() => eventReports
+      .filter(r => (r.remarks || '').trim().length > 0)
+      .map(r => ({
+          id: r.id,
+          unitName: findUnitName(orgRegistry, r.unitId),
+          level: r.officerRole,
+          dateLabel: new Date(r.dateOfEvent).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+          eventType: r.eventType,
+          text: (r.remarks || '').trim(),
+      })),
+      [eventReports, orgRegistry]);
+
+  const defaultObservationMonth = (filters.endDate || filters.startDate || localMonth()).slice(0, 7);
+
+  const buildNarrative = () => ({
+      scopeObservation: scopeObservations.length > 0 ? {
+          label: reportMetadata.unit,
+          text: scopeObservations.length > 1
+              ? scopeObservations.map(o => `${o.periodLabel}: ${o.text}`).join('\n')
+              : scopeObservations[0].text,
+      } : undefined,
+      observations: appendixObservations,
+      comments: appendixComments,
+  });
+
   const handleEditReport = (report: EventReport) => {
     setEditingReport(report);
   };
@@ -411,6 +499,36 @@ const ReportsPage: React.FC = () => {
 
   return (
     <div className="printable-area pb-40 min-h-full flex flex-col">
+      {observationEditorOpen && scopeUnitId && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+          <div className="bg-white rounded-[2.5rem] shadow-2xl max-w-2xl w-full p-8 border border-gray-100 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4 mb-5">
+              <div>
+                <h3 className="text-xl font-black text-gray-900 tracking-tight">Level Observation</h3>
+                <p className="text-[10px] font-black text-fgbmfi-blue uppercase tracking-widest mt-1">{reportMetadata.unit}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setObservationEditorOpen(false)}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-xl transition-all"
+                title="Close"
+              >
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            </div>
+            <LevelObservationCard
+              key={scopeUnitId}
+              unitId={scopeUnitId}
+              unitLabel={reportMetadata.unit}
+              defaultMonth={defaultObservationMonth}
+              variant="plain"
+              onSaved={() => setObservationEditorOpen(false)}
+              onClose={() => setObservationEditorOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Custom Confirmation Modal for Deletion */}
       {reportToDelete && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -499,8 +617,8 @@ const ReportsPage: React.FC = () => {
         <div className="flex space-x-2">
             {activeView === 'detailed' && (
               <>
-                <button onClick={() => exportService.toPDF(reportMetadata.title, reportMetadata.subTitle, filters.startDate ? `Period: ${filters.startDate} to ${filters.endDate}` : "Period: All Recorded History", breakdownData.length > 0 && !filters.chapterId, breakdownData.length > 0 && !filters.chapterId ? breakdownData : reports)} className="bg-fgbmfi-red text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-red-800 flex items-center shadow-sm active:scale-95"><Icon name="archive-box" className="w-4 h-4 mr-2"/>Export PDF</button>
-                <button onClick={() => exportService.toCSV(reportMetadata.title, reportMetadata.subTitle, filters.startDate ? `Period: ${filters.startDate} to ${filters.endDate}` : "Period: All Recorded History", breakdownData.length > 0 && !filters.chapterId, breakdownData.length > 0 && !filters.chapterId ? breakdownData : reports)} className="bg-green-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-green-700 flex items-center shadow-sm active:scale-95"><Icon name="report" className="w-4 h-4 mr-2"/>Export Excel</button>
+                <button onClick={() => exportService.toPDF(reportMetadata.title, reportMetadata.subTitle, filters.startDate ? `Period: ${filters.startDate} to ${filters.endDate}` : "Period: All Recorded History", breakdownData.length > 0 && !filters.chapterId, breakdownData.length > 0 && !filters.chapterId ? breakdownData : reports, buildNarrative())} className="bg-fgbmfi-red text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-red-800 flex items-center shadow-sm active:scale-95"><Icon name="archive-box" className="w-4 h-4 mr-2"/>Export PDF</button>
+                <button onClick={() => exportService.toCSV(reportMetadata.title, reportMetadata.subTitle, filters.startDate ? `Period: ${filters.startDate} to ${filters.endDate}` : "Period: All Recorded History", breakdownData.length > 0 && !filters.chapterId, breakdownData.length > 0 && !filters.chapterId ? breakdownData : reports, buildNarrative())} className="bg-green-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-green-700 flex items-center shadow-sm active:scale-95"><Icon name="report" className="w-4 h-4 mr-2"/>Export Excel</button>
               </>
             )}
             {activeView === 'my-submissions' && (
@@ -547,9 +665,51 @@ const ReportsPage: React.FC = () => {
             </div>
           ) : (
             <>
-                {breakdownData.length > 0 && !filters.chapterId && ( <div className="mb-6"><h2 className="text-lg font-black text-fgbmfi-blue mb-4 uppercase tracking-tight">{reportMetadata.unit} - Summary Breakdown</h2><ReportTable data={breakdownData} isAggregated={true} /></div> )}
-                {((filters.chapterId && reports.length > 0) || (user?.role === Role.CHAPTER_PRESIDENT && reports.length > 0)) && ( <div className="mt-8"><h2 className="text-lg font-black text-fgbmfi-blue mb-4 uppercase tracking-tight">Monthly Activity History</h2><ReportTable data={reports} /></div> )}
-                {breakdownData.length === 0 && reports.length === 0 && ( <div className="bg-white p-20 rounded-[2rem] shadow-sm border border-gray-100 text-center"><Icon name="archive-box" className="w-12 h-12 text-gray-200 mx-auto mb-4" /><p className="text-gray-400 font-bold uppercase text-[10px] tracking-widest">No reporting records found for this unit.</p></div> )}
+                {breakdownData.length > 0 && !filters.chapterId && (
+                  <div className="mb-6">
+                    <h2 className="text-lg font-black text-fgbmfi-blue mb-4 uppercase tracking-tight">{reportMetadata.unit} - Summary Breakdown</h2>
+                    <ReportTable
+                      data={breakdownData}
+                      isAggregated={true}
+                      observations={scopeObservations}
+                      observationUnitLabel={reportMetadata.unit}
+                      canEditObservation={canEditObservation}
+                      onEditObservation={() => setObservationEditorOpen(true)}
+                    />
+                  </div>
+                )}
+                {((filters.chapterId && reports.length > 0) || (user?.role === Role.CHAPTER_PRESIDENT && reports.length > 0)) && (
+                  <div className="mt-8">
+                    <h2 className="text-lg font-black text-fgbmfi-blue mb-4 uppercase tracking-tight">Monthly Activity History</h2>
+                    <ReportTable
+                      data={reports}
+                      showComments={true}
+                      observations={scopeObservations}
+                      observationUnitLabel={reportMetadata.unit}
+                      canEditObservation={canEditObservation}
+                      onEditObservation={() => setObservationEditorOpen(true)}
+                    />
+                  </div>
+                )}
+                {breakdownData.length === 0 && reports.length === 0 && (
+                  <div className="bg-white p-20 rounded-[2rem] shadow-sm border border-gray-100 text-center">
+                    <Icon name="archive-box" className="w-12 h-12 text-gray-200 mx-auto mb-4" />
+                    <p className="text-gray-400 font-bold uppercase text-[10px] tracking-widest">No reporting records found for this unit.</p>
+                    {(scopeObservations.length > 0 || canEditObservation) && (
+                      <div className="mt-6 pt-6 border-t border-gray-100 text-left max-w-2xl mx-auto">
+                        <LevelObservationPanel
+                          unitLabel={reportMetadata.unit}
+                          observations={scopeObservations}
+                          canEdit={canEditObservation}
+                          onEdit={() => setObservationEditorOpen(true)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+                {breakdownData.length > 0 && !filters.chapterId && (
+                  <ReportsAppendix observations={appendixObservations} comments={appendixComments} />
+                )}
             </>
           )}
         </div>

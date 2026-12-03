@@ -38,8 +38,8 @@ Browser (React SPA — single index.html)
    ├── Layout ────────┤  AuthProvider decides Login vs Layout
    │   ├── Sidebar / Header (role-gated nav)
    │   ├── Dashboard    (stats, growth trend, breakdown drill-down)
-   │   ├── My Forms     (EventReportForm, ChapterReportForm)
-   │   ├── My Reports   (ReportTable, EventReportList, SummaryEventsMatrix, filters)
+   │   ├── My Forms     (EventReportForm + LevelObservationCard, ChapterReportForm)
+   │   ├── My Reports   (ReportTable + LevelObservationPanel, ReportsAppendix, EventReportList, SummaryEventsMatrix, filters)
    │   ├── Admin        (OrgSetup, UserManagement, Maintenance)
    │   └── User Manual / Change Password
    └
@@ -52,7 +52,7 @@ Browser (React SPA — single index.html)
       exportService.ts   (jsPDF autoTable + CSV blob)
    ↕ Supabase SDK
    supabase.co (xdvdplvfqtspbffiyvfa.supabase.co)
-   ├── PostgreSQL (8 tables)
+   ├── PostgreSQL (9 tables)
    ├── Auth (email/password)
    └── Realtime (per-profile UPDATE channels)
 ```
@@ -65,7 +65,7 @@ Browser (React SPA — single index.html)
 
 ---
 
-## 4. Database Design (8 Tables)
+## 4. Database Design (9 Tables)
 
 Managed in the Supabase dashboard (RLS-enabled; `supabase_schema.sql` not yet versioned in the repo).
 
@@ -91,7 +91,16 @@ event_reports: id UUID PK
   event_type
   attendance, first_timers, salvations, holy_ghost_baptism,
   membership_intention, membership_count, offering
+  remarks (nullable)            ← officer comment on this submission
+
+level_observations: id UUID PK
+  unit_id (UPPERCASE-trimmed), author_id → profiles.id, author_name (display snapshot)
+  officer_role, period_month (1st of month), remarks
+  created_at, updated_at
+  UNIQUE (unit_id, period_month) ← one monthly observation per level
 ```
+
+`remarks` and `level_observations` are created by `supabase/level_observations.sql`.
 
 ### RPC
 - `admin_reset_password(target_user_id, new_password)` — admin password reset.
@@ -165,9 +174,13 @@ NATIONAL
 
 ### Reports
 - `ReportTable` / `EventReportList`: aggregated summaries and officer submission lists (edit + delete on own submissions).
+- **Narrative layer** (two distinct artefacts):
+  - `event_reports.remarks` — the officer's comment on one submission. Shown in the chapter history "Comments" column, the My Submissions row preview, and the reports appendix.
+  - `level_observations` — one monthly summary observation per unit, written by the officer posted at that unit. Rendered by `LevelObservationPanel` as the **final row** of that level's report (after `GRAND TOTAL SUMMARY`). The "Observations & Comments from Submissions" appendix (`ReportsAppendix`) surfaces subordinate observations and submission comments read-only.
+  - Editing is restricted to the officer currently posted at the viewed unit; admins and view-only roles read only. Observations are month-keyed and filtered by the report's date range.
 - `SummaryEventsMatrix`: event-type × unit heatmap; **Excel export via `xlsx`**.
 - Filters: date range (start/end), unit drill-down (region/district/zone/area/chapter), reporting officer.
-- Exports (PDF/CSV) via `exportService`; metadata header rows; `GRAND TOTAL SUMMARY` highlighted row.
+- Exports (PDF/CSV) via `exportService`; metadata header rows; `GRAND TOTAL SUMMARY` highlighted row; the level observation is appended as a full-width final row and the appendix is exported as supporting tables.
 
 ### Year-end Maintenance
 - `archiveReportsByScope` = validation-only count check (safety gate).
@@ -182,8 +195,8 @@ NATIONAL
 |--------|-------|-------|
 | Auth | `LoginScreen`, `AuthProvider`, `AuthContext` | Login, session, profile validation |
 | Dashboard | `DashboardPage`, `StatCard`, `SummaryChart` | Totals, growth, breakdown drill-down |
-| Forms | `FormsPage`, `EventReportForm`, `ChapterReportForm` | Outcome entry (+ membership for CP) |
-| Reports | `ReportsPage`, `ReportTable`, `EventReportList`, `SummaryEventsMatrix`, `ReportFiltersSection`, `exportService` | Aggregates, matrix, PDF/CSV/Excel |
+| Forms | `FormsPage`, `EventReportForm`, `LevelObservationCard`, `ChapterReportForm` | Outcome entry (+ membership for CP), per-submission comments, monthly level observation |
+| Reports | `ReportsPage`, `ReportTable`, `LevelObservationPanel`, `ReportsAppendix`, `EventReportList`, `SummaryEventsMatrix`, `ReportFiltersSection`, `exportService` | Aggregates, observation final row, comments appendix, matrix, PDF/CSV/Excel |
 | Admin | `AdminPage`, `AdminModals`, `OrgSetupSection`, `UserManagementSection`, `MaintenanceSection` | Org tree CRUD, officer lifecycle, year-end wipe |
 | Support | `UserManualPage`, `AdminManualPage`, `DesignDocumentPage` | Manuals (PDF export) |
 | Settings | `ChangePasswordModal` | Self-service password change |
@@ -197,6 +210,7 @@ NATIONAL
 3. **Profile lifecycle**: archive by rename + `FORMER_OFFICER` + `@archived.lof` (keeps UUID), deactivate via `is_active=false`.
 4. **Secrets**: credentials via `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` only (`supabaseClient.ts` fails fast when missing). SSH keys (`exit*`) and `.env.local` must never be committed.
 5. **Managed accounts**: created with default `123456` password (must-change hardening is a known item).
+6. **Level observations**: RLS allows writes only where `unit_id = current_profile_unit()` and the caller holds a posting role, so an officer can never annotate another level. Reads follow `unit_in_scope()`, the same downward-scope rule as reports.
 
 ---
 

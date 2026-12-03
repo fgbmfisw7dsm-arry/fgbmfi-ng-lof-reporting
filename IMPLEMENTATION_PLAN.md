@@ -126,6 +126,50 @@
 
 ---
 
+### Session 4 — Dec 3, 2026: Submission Comments + Level Observations
+
+**Goal:** capture the officers' qualitative input at every reporting level without touching the numeric reporting modules: an optional comment on each submission, plus one monthly summary observation per level rendered as the final row of that level's report.
+
+#### What Was Delivered
+
+| Item | Type | Status |
+|------|------|--------|
+| `supabase/level_observations.sql` | `event_reports.remarks` nullable column + `level_observations` table (one row per unit/month) + scoped RLS (read = subtree, write = officer posted at the unit) + `updated_at` trigger | ✅ Created |
+| `types.ts` | `EventReport.remarks`, `LevelObservation`, `POSTING_ROLES` | ✅ Updated |
+| `apiService.ts` | `remarks` mapped in insert/update/both report getters; `getLevelObservations`, `getLevelObservation`, `saveLevelObservation`, `deleteLevelObservation` (scope-clamped, month-normalised, friendly schema/RLS errors) | ✅ Updated |
+| `EventReportForm.tsx` | Optional "Comments / Observations" textarea (2,000 chars), persisted on create and edit; text values no longer go through `Number()` | ✅ Updated |
+| `LevelObservationCard.tsx` | Month picker + textarea + save/remove, shared by My Forms and the Reports modal | ✅ Created |
+| `FormsPage.tsx` | Renders the monthly observation card under the event form | ✅ Updated |
+| `ReportTable.tsx` + `LevelObservationPanel.tsx` | Observation rendered as the final table row after `GRAND TOTAL SUMMARY`; optional Comments column for event-level tables | ✅ Created / Updated |
+| `ReportsPage.tsx` | Fetches observations alongside reports (failure-tolerant), derives the viewed unit's observation, owner-only edit modal, empty-state observation panel | ✅ Updated |
+| `ReportsAppendix.tsx` | Collapsible read-only appendix: subordinate observations + comments on submissions | ✅ Created |
+| `EventReportList.tsx` | Comment preview under the event type in My Submissions | ✅ Updated |
+| `exportService.ts` | Optional `ReportNarrative`; observation appended as a full-width final row; PDF/CSV appendix tables; Comments column on non-aggregated exports | ✅ Updated |
+| `UserManualPage.tsx`, `ARCHITECTURE.md`, `AGENTS.md` | Documented the two narrative layers, permissions and deploy order | ✅ Updated |
+
+#### Verification
+- `npm run lint` (tsc `--noEmit`) ✅ 0 errors
+- `npm run build` ✅ (Vite 5.4.21, 474 modules; pre-existing chunk-size warning only)
+
+#### Decisions
+- Two separate artefacts by request: a **per-submission comment** (`event_reports.remarks`) and a **per-level monthly observation** (`level_observations`). Neither is auto-generated from the other; the DC writes the summary after reading subordinate material in the appendix.
+- Observations are keyed by `(unit_id, period_month)` — re-saving updates the month, not duplicates it. Month granularity aligns with the report date filters.
+- Edit rights follow the "submitting officer only" answer: writes require `unit_id = current_profile_unit()` and a posting role. When an officer is replaced, the incoming officer can edit the level's record; archived officers cannot.
+- The viewed unit's observation is shown (not always the viewer's), so a DC drilling into a chapter sees the CP's observation read-only.
+- A missing table/column degrades to "no observations" instead of breaking Reports; writes surface a message pointing at the SQL script.
+- Admin and view-only roles remain read-only here.
+
+#### Blockers / User Actions
+- **Run `supabase/level_observations.sql` before deploying this build.** Reads degrade safely, and event submissions fall back to saving without the comment if the column is missing, but level observations cannot be saved until the table exists.
+- The script re-declares `current_profile_role`, `current_profile_unit` and `unit_in_scope` with `create or replace`; confirm `profiles_rls_scoping.sql` STEP A has been applied.
+
+#### Next Steps
+1. Spot-check one CP/FR/DC login: save an event comment, save a monthly observation, confirm the final row and both export formats.
+2. Decide whether the Events Matrix should also carry the level observation footer (currently numeric-only by design).
+3. Consider a pagination/cap for the appendix if a national-scope report accumulates very long histories.
+
+---
+
 ## Feature History (git log → module map)
 
 | Module | Feature | Landed commits |
@@ -134,6 +178,7 @@
 | User Management | Officer registry CRUD, archive (soft-delete), deactivate/reactivate | `f70ca26`, `d6afd87`, `6f99e2a` |
 | Reports (My Reports) | Delete-my-submission, report scoping, office events reports, standardized updates | `9555bcb`, `45a6778`, `f86dd12`, `008ea4a`-`4e4d40c` |
 | Reports (Matrix) | Summary Events Matrix alignment | `dc699c9` |
+| Reports (Narrative) | Per-submission comments + monthly level observations (final report row, appendix, exports) | Session 4 |
 | Admin | Year-end update, admin maintenance (archive validation / scoped wipe / clear all) | `c97c15f`, `450bfcf` |
 | Access | Access to ENDs (National Executive Council) corrections | `00132f3` |
 | Build fix | Phantom-legacy-file neutralisation (Vercel deploy errors) | `f03ec6d`, `bc5e7fb` |
@@ -147,8 +192,8 @@
 | Auth (Supabase Auth + `profiles`, 13 roles, realtime heartbeat) | ✅ Working |
 | Login (username-or-email, reset connection) | ✅ Working |
 | Dashboard (totals, growth trend, breakdown drill-down) | ✅ Working |
-| Forms (event outcome entry; membership field for CP) | ✅ Working |
-| Reports (aggregated summary, matrix, edits/deletes, PDF/CSV/Excel) | ✅ Working |
+| Forms (event outcome entry; membership field for CP; per-event comments; monthly level observation) | ✅ Working |
+| Reports (aggregated summary, observation final row, comments appendix, matrix, edits/deletes, PDF/CSV/Excel) | ✅ Working |
 | Admin (org setup, officer lifecycle, year-end maintenance) | ✅ Working |
 | Manuals + Change Password | ✅ Working |
 | Config via env vars (`VITE_SUPABASE_*`) | ✅ Session 1 |

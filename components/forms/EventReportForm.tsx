@@ -26,6 +26,7 @@ const EventReportForm: React.FC<EventReportFormProps> = ({ initialData, onComple
     offering: initialData?.offering || 0,
     membershipIntention: initialData?.membershipIntention || 0,
     membershipCount: initialData?.membershipCount || 0,
+    remarks: initialData?.remarks || '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState('');
@@ -42,6 +43,7 @@ const EventReportForm: React.FC<EventReportFormProps> = ({ initialData, onComple
             offering: Number(initialData.offering || 0),
             membershipIntention: Number(initialData.membershipIntention || 0),
             membershipCount: Number(initialData.membershipCount || 0),
+            remarks: initialData.remarks || '',
         });
     }
   }, [initialData]);
@@ -79,11 +81,11 @@ const EventReportForm: React.FC<EventReportFormProps> = ({ initialData, onComple
     fetchData();
   }, [user?.unitId, initialData]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ 
         ...prev, 
-        [name]: name === 'dateOfEvent' || name === 'eventType' ? value : Number(value) 
+        [name]: name === 'dateOfEvent' || name === 'eventType' || name === 'remarks' ? value : Number(value) 
     }));
   };
 
@@ -142,7 +144,8 @@ const EventReportForm: React.FC<EventReportFormProps> = ({ initialData, onComple
             holyGhostBaptism: 0, 
             offering: 0, 
             membershipIntention: 0,
-            membershipCount: 0
+            membershipCount: 0,
+            remarks: ''
           }));
           if (onComplete) setTimeout(onComplete, 2500);
       }
@@ -209,6 +212,25 @@ const EventReportForm: React.FC<EventReportFormProps> = ({ initialData, onComple
           {user?.role === Role.CHAPTER_PRESIDENT && (
             <div><label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1 px-1">Membership Count</label><input type="number" name="membershipCount" value={formData.membershipCount} onChange={handleChange} onFocus={handleFocus} className={inputClass} /></div>
           )}
+        </div>
+
+        <div className="pt-4">
+          <label htmlFor="remarks" className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1 px-1">
+            Comments / Observations <span className="text-gray-300 normal-case font-bold">(optional)</span>
+          </label>
+          <textarea
+            id="remarks"
+            name="remarks"
+            rows={4}
+            maxLength={2000}
+            value={formData.remarks}
+            onChange={handleChange}
+            placeholder="Add any comment or observation about this event — highlights, challenges, follow-up needed…"
+            className="mt-1 block w-full px-4 py-3 bg-white border border-gray-200 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-fgbmfi-blue focus:border-transparent sm:text-sm transition-all font-medium resize-y"
+          />
+          <div className="flex justify-end mt-1">
+            <span className="text-[10px] font-bold text-gray-400">{formData.remarks.length}/2000</span>
+          </div>
         </div>
 
         <div className="flex justify-end pt-8 border-t border-gray-100 gap-4">

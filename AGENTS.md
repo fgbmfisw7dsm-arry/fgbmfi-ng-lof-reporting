@@ -41,8 +41,8 @@ apiService.ts      (ALL DB reads/writes; pages never call Supabase directly)
 exportService.ts   (jsPDF PDF export + CSV blob export)
     ↕ Supabase SDK
 supabase.co (xdvdplvfqtspbffiyvfa.supabase.co)
- ├── PostgreSQL (8 tables: profiles, regions, districts, zones, areas, chapters,
- │              event_types, event_reports)
+ ├── PostgreSQL (9 tables: profiles, regions, districts, zones, areas, chapters,
+ │              event_types, event_reports, level_observations)
  ├── Auth (email/password, managed profiles)
  └── Realtime (profile update channels)
 ```
@@ -69,10 +69,11 @@ fgbmfi-nigeria-lof-reporting-app/
 │   │       └── MaintenanceSection.tsx     # Year-end archive + scoped wipe / clear data
 │   ├── auth/LoginScreen.tsx         # Username-or-email + password; reset connection
 │   ├── dashboard/                   # DashboardPage, StatCard, SummaryChart
-│   ├── forms/                       # FormsPage, EventReportForm, ChapterReportForm
+│   ├── forms/                       # FormsPage, EventReportForm, LevelObservationCard, ChapterReportForm
 │   ├── layout/                      # Layout, Sidebar, Header
-│   ├── reports/                     # ReportsPage, ReportTable, EventReportList,
-│   │                               # SummaryEventsMatrix, ReportFiltersSection
+│   ├── reports/                     # ReportsPage, ReportTable, LevelObservationPanel,
+│   │                               # ReportsAppendix, EventReportList, SummaryEventsMatrix,
+│   │                               # ReportFiltersSection
 │   ├── support/                     # UserManualPage, AdminManualPage, DesignDocumentPage
 │   ├── ui/Icon.tsx                  # SVG icon set
 │   └── user/ChangePasswordModal.tsx
@@ -88,6 +89,7 @@ fgbmfi-nigeria-lof-reporting-app/
 ├── supabase/
 │   ├── admin_update_login_email.sql # Auth email RPC + unit scope helper (+ RLS template)
 │   ├── profiles_rls_scoping.sql     # Username-login RPC + scoped `profiles` SELECT policy
+│   ├── level_observations.sql       # event_reports.remarks + level_observations table/RLS
 │   └── release_archived_login_emails.sql # Frees real emails held by archived profiles
 ├── .env.example                     # Committed template for environment variables
 ├── AGENTS.md                        # This file
@@ -104,7 +106,7 @@ fgbmfi-nigeria-lof-reporting-app/
 └── vite.config.ts
 ```
 
-## Database Design (8 Tables — managed in Supabase dashboard)
+## Database Design (9 Tables — managed in Supabase dashboard)
 
 | Table | Purpose | Key Columns | Notes |
 |-------|---------|------------|-------|
@@ -115,7 +117,8 @@ fgbmfi-nigeria-lof-reporting-app/
 | `areas` | Units under zone | `id`, `name`, `zone_id` | |
 | `chapters` | Leaf units under area | `id`, `name`, `area_id` | Reports belong to chapters |
 | `event_types` | Report event-type catalog | `id`, `name` | Managed via Admin |
-| `event_reports` | All LOF outcome reports | `id`, `reporting_officer_id`, `unit_id`, `officer_role`, `date_of_event`, `event_type`, `attendance`, `first_timers`, `salvations`, `holy_ghost_baptism`, `membership_intention`, `membership_count`, `offering` | `unit_id` stored UPPERCASE-trimmed |
+| `event_reports` | All LOF outcome reports | `id`, `reporting_officer_id`, `unit_id`, `officer_role`, `date_of_event`, `event_type`, `attendance`, `first_timers`, `salvations`, `holy_ghost_baptism`, `membership_intention`, `membership_count`, `offering`, `remarks` | `unit_id` stored UPPERCASE-trimmed; `remarks` = optional per-submission comment |
+| `level_observations` | Monthly summary observation per reporting level | `id`, `unit_id`, `author_id`, `author_name`, `officer_role`, `period_month`, `remarks`, `created_at`, `updated_at` | One row per `(unit_id, period_month)`; rendered as the report's final row; writes locked to the officer posted at that unit |
 
 > Standard-sized namespaces follow `apiService` (e.g., `p.id`, `p.name`, `p.unit_id`). Column mapping lives in `apiService.ts` mapper functions — prefer those over raw queries.
 
@@ -189,9 +192,16 @@ NATIONAL
 ### 4. Year-end maintenance
 - `archiveReportsByScope` = **validation only** (count check); `deleteReportsByScope` performs the actual scoped wipe; `clearAllData` global wipe (`.neq('id','0')`).
 
-### 5. Exports
-- PDF: jsPDF + `autoTable`, FGBMFI blue header, bold highlight for `GRAND TOTAL SUMMARY` row.
-- CSV: quoted metadata header rows + data rows, Blob download.
+### 5. Narrative layer (comments + level observations)
+- **Per submission:** `event_reports.remarks` (optional, trimmed, `null` when empty). Mapped in `submitEventReport` / `updateEventReport` / both report getters — missing it in the getter silently wipes it on edit.
+- **Per level/month:** `level_observations` (`unit_id`, `period_month`, `remarks`, author snapshot), one row per `(unit_id, period_month)` via `saveLevelObservation` upsert.
+- `ReportTable` renders `LevelObservationPanel` as the **final row**; `ReportsAppendix` lists subordinate observations + submission comments read-only.
+- Edit rights are the officer currently posted at the viewed unit (`POSTING_ROLES` from `types.ts`); admins/view-only roles read only.
+- Observation reads are wrapped in a catch that returns `[]`, so a database missing the new table/column never blanks the Reports page.
+
+### 6. Exports
+- PDF: jsPDF + `autoTable`, FGBMFI blue header, bold highlight for `GRAND TOTAL SUMMARY` row; optional `ReportNarrative` appends the observation row and appendix tables.
+- CSV: quoted metadata header rows + data rows, Blob download; non-aggregated exports carry a Comments column.
 - Excel (xlsx): only in `SummaryEventsMatrix.tsx`.
 
 ## Code Conventions
@@ -237,6 +247,7 @@ npm run build    # production build to dist/
 - Clamp any unit filter to the user's downward scope (`getAllDescendantIds`).
 - Preserve RLS as the authoritative access gate; keep client checks in sync.
 - Keep `exit`, `exit.pub`, `.env.local`, and any `*.key` files git-ignored and **out of history**.
+- Keep level-observation writes locked to the officer posted at that unit (`unit_id = current_profile_unit()` + posting role); do not open it to admins or other units.
 
 ### MUST NOT
 - Commit secrets, env files, or SSH keys.
