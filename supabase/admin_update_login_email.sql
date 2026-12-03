@@ -146,34 +146,11 @@ grant execute on function public.admin_update_login_email(uuid, text) to authent
 --  where lower(p.email) <> lower(u.email);
 -- Expect zero rows after this script is deployed.
 -- ============================================================================
--- 4. RLS RECOMMENDATION (review before running — deliberately left commented)
+-- 4. RLS SCOPING
 --
--- The Admin Portal now clamps every registry query to the signed-in admin's
--- subtree, but that is a UX/perf layer. RLS is the only real gate.
+-- Do NOT hand-roll a `profiles` SELECT policy from this file. Username login
+-- reads the table BEFORE authentication, so a scoped policy must be paired with
+-- the `resolve_login_email()` RPC or every username login breaks.
 --
--- Inspect what exists first:
---   select policyname, cmd, qual from pg_policies
---    where schemaname = 'public' and tablename = 'profiles';
---
--- Then, if `profiles` SELECT is currently open to all authenticated users,
--- replace it with the scoped policy below (adjust/drop the old policy name):
---
--- drop policy if exists "profiles_select_all" on public.profiles;
---
--- create policy "profiles_select_scoped" on public.profiles
---   for select to authenticated
---   using (
---     id = auth.uid()
---     or exists (
---       select 1 from public.profiles me
---        where me.id = auth.uid()
---          and (
---            me.role = 'National Admin'
---            or (
---              me.role in ('Regional Admin', 'District Admin')
---              and public.unit_in_scope(profiles.unit_id, me.unit_id)
---            )
---          )
---     )
---   );
+-- Use supabase/profiles_rls_scoping.sql instead, and follow its two-step order.
 -- ============================================================================
