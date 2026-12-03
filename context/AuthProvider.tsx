@@ -185,23 +185,39 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         
         if (!identifier.includes('@')) {
             console.log("AuthProvider: Resolving email for username:", identifier);
-            const { data: profile, error: profileError } = await supabase
-                .from('profiles')
-                .select('email')
-                .eq('username', identifier)
-                .single();
-            
-            if (profileError) {
-                console.error("AuthProvider: Username resolution error:", profileError);
-                if (profileError.code === 'PGRST116') {
-                    throw new Error("Username not found. Please check your credentials.");
+
+            // Preferred path: SECURITY DEFINER RPC, so `profiles` no longer needs
+            // to be readable by the anonymous role. Falls back to the direct read
+            // for databases where the RPC has not been deployed yet.
+            let resolvedEmail: string | null = null;
+            const { data: rpcData, error: rpcError } = await supabase
+                .rpc('resolve_login_email', { p_username: identifier });
+
+            if (!rpcError) {
+                resolvedEmail = (rpcData as string | null) ?? null;
+            } else {
+                const { data: profile, error: profileError } = await supabase
+                    .from('profiles')
+                    .select('email')
+                    .eq('username', identifier)
+                    .single();
+
+                if (profileError) {
+                    console.error("AuthProvider: Username resolution error:", profileError);
+                    if (profileError.code === 'PGRST116') {
+                        throw new Error("Username not found. Please check your credentials.");
+                    }
+                    throw profileError;
                 }
-                throw profileError;
+                resolvedEmail = profile?.email ?? null;
             }
-            if (profile) {
-                loginEmail = profile.email;
-                console.log("AuthProvider: Username resolved to", loginEmail);
+
+            if (!resolvedEmail) {
+                throw new Error("Username not found. Please check your credentials.");
             }
+
+            loginEmail = resolvedEmail;
+            console.log("AuthProvider: Username resolved to", loginEmail);
         }
 
         console.log("AuthProvider: Executing signInWithPassword for", loginEmail);

@@ -91,6 +91,41 @@
 
 ---
 
+### Session 3 — Dec 3, 2026: `profiles` RLS Scoping + Archived Email Release
+
+**Goal:** close the two follow-ups from Session 2 without touching any working module.
+
+#### What Was Delivered
+
+| Item | Type | Status |
+|------|------|--------|
+| `supabase/profiles_rls_scoping.sql` | `resolve_login_email()` RPC for pre-auth username lookup; `current_profile_role()` / `current_profile_unit()` SECURITY DEFINER helpers to avoid policy self-recursion; drops only always-true SELECT policies; creates the subtree-scoped policy; revokes `anon` reads | ✅ Created |
+| `supabase/release_archived_login_emails.sql` | Preview queries (auth drift, legacy archives, active-officer drift), duplicate guard, transactional rebind of archived auth identities to the placeholder | ✅ Created |
+| `AuthProvider.login` | Username resolution now uses the RPC with a direct-read fallback, so it works before and after the policy change | ✅ Updated |
+| `UserFormModal` + `UserManagementSection` | Unit dropdown is clamped to the admin's subtree, matching what RLS will accept | ✅ Updated |
+
+#### Verification
+- `npm run lint` (tsc `--noEmit`) ✅ 0 errors
+- `npm run build` ✅
+
+#### Decisions
+- **Two-step rollout is mandatory.** Username login reads `profiles` pre-auth, so removing the open policy before the app ships the RPC would lock every username login out. STEP A (RPC only) is safe with the old build; STEP B (policy + revoke) runs after the new build is live.
+- Policies are permissive and OR together, so the script drops always-true SELECT policies rather than adding a second one (which would have changed nothing).
+- Policy self-lookup goes through SECURITY DEFINER functions — a policy cannot query its own table without triggering infinite recursion.
+- Archived-only scope for the email release; active-officer drift is reported, never auto-repaired, because for an active officer the working login is `auth.users.email`.
+- Unit dropdown clamp added because, under scoped RLS, assigning an out-of-scope unit would write the row and then fail on `RETURNING` with a misleading "Profile Sync Blocked" error.
+
+#### Blockers / User Actions
+- Run **STEP A** of `profiles_rls_scoping.sql`, deploy this build, then run **STEP B**.
+- Run `release_archived_login_emails.sql` after reading its preview output.
+- Rollback snippet for STEP B is at the bottom of the file.
+
+#### Next Steps
+1. Verify the scoped policy with a District Admin login (registry should show only their subtree).
+2. Phase A hardening: enforce a password change after the default `123456` reset.
+
+---
+
 ## Feature History (git log → module map)
 
 | Module | Feature | Landed commits |

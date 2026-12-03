@@ -120,7 +120,9 @@ export const OrgUnitFormModal: React.FC<{
 
 export const UserFormModal: React.FC<{
     isOpen: boolean; onClose: () => void; onSave: (user: User, originalId?: string) => void; user: User | null; orgData: any;
-}> = ({ isOpen, onClose, onSave, user, orgData }) => {
+    /** Unit ids the signed-in admin may assign. `null`/omitted means unrestricted (National Admin). */
+    allowedUnitIds?: string[] | null;
+}> = ({ isOpen, onClose, onSave, user, orgData, allowedUnitIds }) => {
     const [formData, setFormData] = useState<User>({ id: '', name: '', username: '', email: '', phone: '', password: '123456', role: Role.CHAPTER_PRESIDENT, unitId: '' });
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -152,9 +154,18 @@ export const UserFormModal: React.FC<{
             case Role.REGIONAL_VICE_PRESIDENT:
             case Role.REGIONAL_ADMIN:
             case Role.REGIONAL_EXECUTIVE_COUNCIL: units = orgData.regions; break;
-            case Role.NATIONAL_EXECUTIVE_COUNCIL: return [{ id: 'national', name: 'National HQ' }];
-            default: return [{ id: 'national', name: 'National HQ' }];
+            case Role.NATIONAL_EXECUTIVE_COUNCIL: units = [{ id: 'national', name: 'National HQ' }]; break;
+            default: units = [{ id: 'national', name: 'National HQ' }]; break;
         }
+
+        // Keep the dropdown inside the admin's jurisdiction. Assigning outside it
+        // would be rejected by the scoped RLS policy and surface as a confusing
+        // "Profile Sync Blocked" error after the row was already written.
+        if (allowedUnitIds) {
+            const allowed = new Set(allowedUnitIds.map((id) => String(id).trim().toUpperCase()));
+            units = units.filter((u: any) => allowed.has(String(u.id).trim().toUpperCase()));
+        }
+
         return sortByName(units);
     };
 

@@ -86,7 +86,9 @@ fgbmfi-nigeria-lof-reporting-app/
 │   ├── userSearch.ts                # Pure registry lookup helpers (normalise, match, group, unit map)
 │   └── exportService.ts             # jsPDF + CSV export
 ├── supabase/
-│   └── admin_update_login_email.sql # Auth email RPC + unit scope helper (+ RLS template)
+│   ├── admin_update_login_email.sql # Auth email RPC + unit scope helper (+ RLS template)
+│   ├── profiles_rls_scoping.sql     # Username-login RPC + scoped `profiles` SELECT policy
+│   └── release_archived_login_emails.sql # Frees real emails held by archived profiles
 ├── .env.example                     # Committed template for environment variables
 ├── AGENTS.md                        # This file
 ├── ARCHITECTURE.md                  # System architecture + roadmap
@@ -120,6 +122,7 @@ fgbmfi-nigeria-lof-reporting-app/
 ### Supabase RPC
 - `admin_reset_password(target_user_id, new_password)` — resets an officer's password (current default: `123456`; flagged as a hardening item).
 - `admin_update_login_email(target_user_id, new_email)` — updates `auth.users` + `auth.identities` + `profiles.email` atomically (SQL lives in `supabase/`). Must be used for any login email change; writing `profiles.email` alone locks the officer out. Also called by `deleteUser` to free the real address on archive.
+- `resolve_login_email(p_username)` — resolves a username to its email for pre-auth login without exposing `profiles` to the `anon` role. `AuthProvider.login` uses it and falls back to the direct read if the function is not deployed.
 
 ## Authentication, Authorization & Lifecycle
 

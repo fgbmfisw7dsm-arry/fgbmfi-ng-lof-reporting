@@ -27,6 +27,7 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
     const [roleFilter, setRoleFilter] = useState<Role | ''>('');
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
     const searchRef = useRef<HTMLInputElement>(null);
+    const [allowedUnitIds, setAllowedUnitIds] = useState<string[] | null>(null);
 
     const [deleteConfirm, setDeleteConfirm] = useState<{ isOpen: boolean; userId: string; userName: string }>({
         isOpen: false,
@@ -87,6 +88,29 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, []);
+
+    // Which units this admin may assign. Mirrors the RLS scope so the form can
+    // never offer a unit the database would refuse.
+    useEffect(() => {
+        let cancelled = false;
+
+        const loadScope = async () => {
+            if (!currentUser || currentUser.role === Role.NATIONAL_ADMIN) {
+                if (!cancelled) setAllowedUnitIds(null);
+                return;
+            }
+            try {
+                const { descendantIds } = await apiService.getAllDescendantIds(currentUser.unitId);
+                if (!cancelled) setAllowedUnitIds(descendantIds);
+            } catch (error) {
+                console.error("Admin scope resolution failed:", error);
+                if (!cancelled) setAllowedUnitIds(null);
+            }
+        };
+
+        loadScope();
+        return () => { cancelled = true; };
+    }, [currentUser]);
 
     const refreshUserList = async () => {
         setIsLoading(true);
@@ -480,7 +504,7 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
                 </table>
             </div>
 
-            <UserFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSave={handleSaveUser} user={editingUser} orgData={orgData} />
+            <UserFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSave={handleSaveUser} user={editingUser} orgData={orgData} allowedUnitIds={allowedUnitIds} />
             
             <ConfirmationModal 
                 isOpen={deleteConfirm.isOpen} 
