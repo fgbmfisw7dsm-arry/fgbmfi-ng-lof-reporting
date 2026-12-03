@@ -48,6 +48,49 @@
 
 ---
 
+### Session 2 — Dec 3, 2026: Officer Registry Lookup + Login Email Administration + Registry Scoping
+
+**Goal:** let an admin find one officer instantly instead of scrolling the whole registry, make a login-email change safe (it previously locked the officer out), and stop non-national admins from loading the entire national registry.
+
+#### What Was Delivered
+
+| Item | Type | Status |
+|------|------|--------|
+| `supabase/admin_update_login_email.sql` | SECURITY DEFINER RPC updating `auth.users`, `auth.identities` and `profiles` in one transaction + `unit_in_scope()` helper + commented RLS policy template | ✅ Created |
+| `services/userSearch.ts` | Pure helpers: accent/case normalisation, multi-token name matching with prefix-first scoring, `buildUnitMap`, `groupUsersByDesignation` | ✅ Created |
+| `components/admin/UserRegistryToolbar.tsx` | Name search (with `/` and Ctrl/⌘+K focus, `Esc` clear), designation select, live result count, scope label, clear button | ✅ Created |
+| `components/ui/HighlightedText.tsx` | Word-level match highlighting | ✅ Created |
+| `UserManagementSection.tsx` | Toolbar wiring, collapsible designation groups with counts, sticky header + sticky actions column, name-only filtering, unit map, email-change orchestration, scoped refreshes | ✅ Rewritten |
+| `UserFormModal` (AdminModals) | Login email is editable again and gated by an explicit "Change Login Email?" confirmation | ✅ Updated |
+| `apiService.getUsers/getArchivedUsers` | Optional `currentUser`; `getAllDescendantIds` clamp for Regional/District Admins; shared `mapProfile` mapper | ✅ Updated |
+| `apiService.updateLoginEmail` | Calls the new RPC with friendly errors for missing function / duplicate email / out-of-scope | ✅ Added |
+| `apiService.deleteUser` | Best-effort rebind of the auth email to the archived placeholder (frees the real address for reuse) | ✅ Updated |
+| `AdminPage.tsx` | Passes the signed-in admin into the registry load; null-guard on context user | ✅ Updated |
+
+#### Verification
+- `npm run lint` (tsc `--noEmit`) ✅ 0 errors
+- `npm run build` ✅ (Vite 5.4.21, 471 modules; pre-existing chunk-size warning only)
+
+#### Decisions
+- **Rank == Designation (`role`)** per product owner, so no new column, no migration, no `types.ts` change.
+- Search is **name-only** by product decision; role/unit remain separate filter/grouping axes.
+- Email change is **admin-initiated only** — no self-service email change, no verification round-trip (admin vouches for the address; `email_confirmed_at` is set).
+- Auth identity is written **before** the profile row, so a failure can never leave `profiles.email` and `auth.users.email` disagreeing.
+- Filtering stays client-side (data already loaded); the matcher is isolated so it can move behind a server query if pagination lands.
+- RLS policy is shipped as a **commented template only** — the live policies live in the Supabase dashboard and must be reviewed before replacing.
+
+#### Blockers / User Actions
+- **[REQUIRED]** Run `supabase/admin_update_login_email.sql` in the Supabase SQL Editor. Until it is deployed, editing an email shows a "not enabled on this database" error (by design — it refuses to desync the account).
+- Review `pg_policies` for `public.profiles` and apply the scoped SELECT policy in section 4 of that script if the table is currently readable by all authenticated users.
+- If a former officer's real address is still bound in `auth.users` from before this session, run the RPC (or re-archive + reactivate them) to free it.
+
+#### Next Steps
+1. Deploy the SQL script and verify with the read-only query at the bottom of it (expect zero rows).
+2. Confirm RLS scoping for `profiles` (client clamp is UX/perf, not the gate).
+3. Phase A hardening items below.
+
+---
+
 ## Feature History (git log → module map)
 
 | Module | Feature | Landed commits |

@@ -26,6 +26,7 @@ const AdminPage: React.FC = () => {
 
   useEffect(() => {
       const loadData = async () => {
+          if (!user) return;
           setIsLoading(true);
           try {
               const [regs, dists, zones, areas, chaps, dbUsers, evTypes] = await Promise.all([
@@ -34,7 +35,8 @@ const AdminPage: React.FC = () => {
                   apiService.getZones(),
                   apiService.getAreas(),
                   apiService.getChapters(),
-                  apiService.getUsers(),
+                  // SECURITY: registry loads are clamped to the admin's subtree inside apiService.
+                  apiService.getUsers(user),
                   apiService.getEventTypes()
               ]);
               setOrgData({
@@ -54,7 +56,7 @@ const AdminPage: React.FC = () => {
           }
       };
       loadData();
-  }, [tick]);
+  }, [tick, user?.id]);
 
   if (!user || ![Role.NATIONAL_ADMIN, Role.REGIONAL_ADMIN, Role.DISTRICT_ADMIN].includes(user.role)) {
     return <div className="p-8 text-center text-red-600 font-bold">Access Denied.</div>;

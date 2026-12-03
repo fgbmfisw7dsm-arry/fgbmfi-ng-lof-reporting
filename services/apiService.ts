@@ -4,43 +4,67 @@ import { createClient } from '@supabase/supabase-js';
 
 const REGISTRY_LIMIT = 10000;
 
+const mapProfile = (p: any): User => ({
+    id: p.id, name: p.name, username: p.username, email: p.email,
+    phone: p.phone || '', password: '', role: p.role as Role, unitId: p.unit_id,
+    isActive: p.is_active !== false,
+    deactivatedAt: p.deactivated_at,
+    reactivatedAt: p.reactivated_at
+});
+
+/**
+ * SECURITY: resolves the unit ids an admin may read.
+ * Returns null for National Admin (no clamp) and an explicit id list for
+ * Regional/District Admins so the registry never over-fetches. RLS remains the
+ * authoritative gate; this keeps the payload honest and small.
+ * Resolved lazily (inside the call) because it depends on apiService itself.
+ */
+const resolveScopeIds = async (currentUser?: User): Promise<string[] | null> => {
+    if (!currentUser || currentUser.role === Role.NATIONAL_ADMIN) return null;
+    if (!currentUser.unitId) return [];
+    const { descendantIds } = await apiService.getAllDescendantIds(currentUser.unitId);
+    return descendantIds;
+};
+
 export const apiService = {
-  getUsers: async (): Promise<User[]> => {
+  getUsers: async (currentUser?: User): Promise<User[]> => {
+      const scopeIds = await resolveScopeIds(currentUser);
+      if (scopeIds && scopeIds.length === 0) return [];
+
       // Filter out deactivated/deleted profiles
-      const { data, error } = await supabase
+      let q = supabase
         .from('profiles')
         .select('*')
         .neq('role', Role.FORMER_OFFICER)
-        .not('email', 'ilike', '%@archived.lof')
+        .not('email', 'ilike', '%@archived.lof');
+
+      if (scopeIds) q = q.in('unit_id', scopeIds);
+
+      const { data, error } = await q
         .limit(REGISTRY_LIMIT)
         .order('name');
 
       if (error) throw new Error(`Registry Load Error: ${error.message}`);
-      return (data || []).map(p => ({
-          id: p.id, name: p.name, username: p.username, email: p.email,
-          phone: p.phone || '', password: '', role: p.role as Role, unitId: p.unit_id,
-          isActive: p.is_active !== false,
-          deactivatedAt: p.deactivated_at,
-          reactivatedAt: p.reactivated_at
-      }));
+      return (data || []).map(mapProfile);
   },
 
-  getArchivedUsers: async (): Promise<User[]> => {
-      const { data, error } = await supabase
+  getArchivedUsers: async (currentUser?: User): Promise<User[]> => {
+      const scopeIds = await resolveScopeIds(currentUser);
+      if (scopeIds && scopeIds.length === 0) return [];
+
+      let q = supabase
         .from('profiles')
         .select('*')
-        .or(`role.eq."${Role.FORMER_OFFICER}",email.ilike."%@archived.lof"`)
+        .or(`role.eq."${Role.FORMER_OFFICER}",email.ilike."%@archived.lof"`);
+
+      if (scopeIds) q = q.in('unit_id', scopeIds);
+
+      const { data, error } = await q
         .limit(REGISTRY_LIMIT)
         .order('name');
 
       if (error) throw new Error(`Archive Load Error: ${error.message}`);
-      return (data || []).map(p => ({
-          id: p.id, name: p.name, username: p.username, email: p.email,
-          phone: p.phone || '', password: '', role: p.role as Role, unitId: p.unit_id,
-          isActive: p.is_active !== false,
-          deactivatedAt: p.deactivated_at,
-          reactivatedAt: p.reactivated_at
-      }));
+      return (data || []).map(mapProfile);
   },
 
   createNewUserAuth: async (email: string) => {
@@ -134,7 +158,16 @@ export const apiService = {
       if (!data || data.length === 0) {
           throw new Error("Deactivation Blocked: Row-Level Security (RLS) prevented this update. You may not have permission to modify this specific profile.");
       }
-      
+
+      // Also rebind the login identity to the archived placeholder. Without this
+      // the officer's real address stays occupied inside auth.users, which is what
+      // caused "already registered in Supabase Auth" when re-adding a former officer.
+      try {
+          await apiService.updateLoginEmail(userId, payload.email);
+      } catch (authErr: any) {
+          console.warn("apiService: Could not rebind the archived login email:", authErr.message);
+      }
+
       return true;
   },
 
@@ -170,6 +203,40 @@ export const apiService = {
           new_password: '123456'
       });
       if (error) throw error;
+      return true;
+  },
+
+  /**
+   * Changes the address an officer signs in with. Must hit auth.users, not just
+   * profiles.email, or username login resolves to an address Auth does not know.
+   * The RPC keeps auth + profiles in one transaction; the UUID is untouched so
+   * report linkage and the officer's current session are unaffected.
+   */
+  updateLoginEmail: async (userId: string, newEmail: string) => {
+      const normalizedEmail = newEmail.toLowerCase().trim();
+      if (!normalizedEmail) throw new Error("A login email address is required.");
+
+      const { error } = await supabase.rpc('admin_update_login_email', {
+          target_user_id: userId,
+          new_email: normalizedEmail
+      });
+
+      if (error) {
+          const message = (error.message || '').toLowerCase();
+          const code = (error as any).code;
+
+          if (code === 'PGRST202' || message.includes('could not find the function')) {
+              throw new Error("Login email updates are not enabled on this database. Run supabase/admin_update_login_email.sql in the Supabase SQL Editor, then retry.");
+          }
+          if (code === '23505' || message.includes('duplicate') || message.includes('unique') || message.includes('already registered')) {
+              throw new Error(`The email "${normalizedEmail}" is already used by another login account.`);
+          }
+          if (message.includes('outside your jurisdiction') || message.includes('access denied')) {
+              throw new Error(`Action Blocked: ${error.message}`);
+          }
+          throw new Error(`Login Email Update Failed: ${error.message}`);
+      }
+
       return true;
   },
 

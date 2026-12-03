@@ -1,9 +1,12 @@
-import React, { useState, useContext, useEffect } from 'react';
+import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
 import { User, Role } from '../../../types';
 import { AuthContext } from '../../../context/AuthContext';
 import { apiService } from '../../../services/apiService';
 import Icon from '../../ui/Icon';
+import HighlightedText from '../../ui/HighlightedText';
 import { UserFormModal, ConfirmationModal } from '../AdminModals';
+import UserRegistryToolbar from '../UserRegistryToolbar';
+import { buildUnitMap, getUnitInfo, groupUsersByDesignation, matchUsersByName } from '../../../services/userSearch';
 
 interface UserManagementSectionProps {
     orgData: any;
@@ -18,7 +21,13 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
     const [isLoading, setIsLoading] = useState(false);
     const [showArchived, setShowArchived] = useState(false);
     const [statusNote, setStatusNote] = useState<{msg: string, type: 'success' | 'error' | 'info' | 'delegated', showFix?: boolean} | null>(null);
-    
+
+    // Lookup state
+    const [query, setQuery] = useState('');
+    const [roleFilter, setRoleFilter] = useState<Role | ''>('');
+    const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+    const searchRef = useRef<HTMLInputElement>(null);
+
     const [deleteConfirm, setDeleteConfirm] = useState<{ isOpen: boolean; userId: string; userName: string }>({
         isOpen: false,
         userId: '',
@@ -38,13 +47,53 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
     });
 
     useEffect(() => {
+        // A different dataset needs a clean lookup, otherwise a stale query can
+        // make the archived view look empty.
+        setQuery('');
+        setRoleFilter('');
+        setCollapsedGroups({});
         refreshUserList();
     }, [showArchived]);
+
+    // Filtering reshapes the groups, so never leave a matching group collapsed.
+    useEffect(() => {
+        setCollapsedGroups({});
+    }, [query, roleFilter]);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            const target = event.target as HTMLElement | null;
+            const isTyping = !!target && (
+                target.tagName === 'INPUT' ||
+                target.tagName === 'TEXTAREA' ||
+                target.tagName === 'SELECT' ||
+                target.isContentEditable
+            );
+
+            const isSearchShortcut = event.key === '/' || (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey));
+            if (!isTyping && isSearchShortcut) {
+                event.preventDefault();
+                searchRef.current?.focus();
+                searchRef.current?.select();
+                return;
+            }
+
+            if (event.key === 'Escape' && document.activeElement === searchRef.current) {
+                setQuery('');
+                searchRef.current?.blur();
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, []);
 
     const refreshUserList = async () => {
         setIsLoading(true);
         try {
-            const dbUsers = showArchived ? await apiService.getArchivedUsers() : await apiService.getUsers();
+            const dbUsers = showArchived
+                ? await apiService.getArchivedUsers(currentUser || undefined)
+                : await apiService.getUsers(currentUser || undefined);
             setUsers(dbUsers);
         } catch (error: any) {
             console.error("Registry load failure:", error);
@@ -58,8 +107,18 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
         setIsLoading(true);
         setStatusNote(null);
         try {
-            let finalUserId = originalId || userToSave.id;
             const isNew = !originalId;
+            let finalUserId = originalId || userToSave.id;
+
+            const previousEmail = (editingUser?.email || '').toLowerCase().trim();
+            const nextEmail = (userToSave.email || '').toLowerCase().trim();
+            const emailChanged = !isNew && !!previousEmail && !!nextEmail && previousEmail !== nextEmail;
+
+            if (emailChanged) {
+                // Auth identity first. If this fails we abort BEFORE touching the
+                // profile, so the login email and the profile can never disagree.
+                await apiService.updateLoginEmail(userToSave.id, nextEmail);
+            }
 
             if (isNew) {
                 try {
@@ -90,6 +149,8 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
 
             if (syncStatus === 'RLS_DELEGATED') {
                 setStatusNote({ msg: `Account Provisioned. Officer will complete profile setup on login.`, type: 'delegated' });
+            } else if (emailChanged) {
+                setStatusNote({ msg: `Officer registry updated. The login email for ${userToSave.name} is now ${nextEmail}.`, type: 'success' });
             } else {
                 setStatusNote({ msg: `Officer registry updated successfully.`, type: 'success' });
             }
@@ -182,22 +243,112 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
         }
     };
 
-    const getUnitName = (user: User) => {
-        if (user.unitId === 'national') return 'National HQ';
-        const list = (() => {
-            switch (user.role) {
-                case Role.CHAPTER_PRESIDENT: return orgData.chapters;
-                case Role.FIELD_REPRESENTATIVE: return orgData.areas;
-                case Role.NATIONAL_DIRECTOR: return orgData.zones;
-                case Role.DISTRICT_COORDINATOR:
-                case Role.DISTRICT_ADMIN: return orgData.districts;
-                case Role.REGIONAL_VICE_PRESIDENT:
-                case Role.REGIONAL_ADMIN: return orgData.regions;
-                default: return [];
-            }
-        })();
-        const unit = list?.find((i: any) => i.id === user.unitId);
-        return unit ? unit.name : user.unitId;
+    // One lookup for every org unit, rebuilt only when the org data changes.
+    const unitMap = useMemo(() => buildUnitMap(orgData), [orgData]);
+
+    const filteredUsers = useMemo(() => {
+        const byRole = roleFilter ? users.filter((u) => u.role === roleFilter) : users;
+        return matchUsersByName(byRole, query);
+    }, [users, roleFilter, query]);
+
+    const groups = useMemo(() => groupUsersByDesignation(filteredUsers), [filteredUsers]);
+
+    const scopeLabel = useMemo(() => {
+        if (!currentUser) return '';
+        if (currentUser.role === Role.NATIONAL_ADMIN) return 'Scope: National — all units';
+        const unit = getUnitInfo(currentUser.unitId, unitMap);
+        return `Scope: ${unit.name} subtree`;
+    }, [currentUser, unitMap]);
+
+    const clearFilters = () => {
+        setQuery('');
+        setRoleFilter('');
+    };
+
+    const toggleGroup = (role: Role) => {
+        setCollapsedGroups((prev) => ({ ...prev, [role]: !prev[role] }));
+    };
+
+    const renderUserRow = (u: User) => {
+        const unit = getUnitInfo(u.unitId, unitMap);
+        return (
+            <tr key={u.id} className={`group hover:bg-gray-50/50 transition-colors ${showArchived ? 'opacity-75' : ''}`}>
+                <td className="px-6 py-4">
+                    <div className="flex items-center">
+                        <div className="flex-shrink-0">
+                            <div className="text-sm font-bold text-gray-900">
+                                <HighlightedText text={u.name} query={query} />
+                            </div>
+                            <div className="text-[10px] text-gray-400 font-medium">{u.email}</div>
+                        </div>
+                        {u.isActive === false && (
+                            <span className="ml-3 px-2 py-0.5 bg-red-100 text-red-700 text-[8px] font-black uppercase rounded-full border border-red-200">
+                                Inactive
+                            </span>
+                        )}
+                    </div>
+                    {u.isActive === false && u.deactivatedAt && (
+                        <div className="text-[8px] text-red-400 mt-1 font-bold italic">
+                            Paused: {new Date(u.deactivatedAt).toLocaleDateString()}
+                        </div>
+                    )}
+                    {u.isActive !== false && u.reactivatedAt && (
+                        <div className="text-[8px] text-green-400 mt-1 font-bold italic">
+                            Reactivated: {new Date(u.reactivatedAt).toLocaleDateString()}
+                        </div>
+                    )}
+                </td>
+                <td className="px-6 py-4">
+                    <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
+                        u.role === Role.FORMER_OFFICER 
+                        ? 'bg-gray-100 text-gray-400' 
+                        : 'bg-fgbmfi-blue/5 text-fgbmfi-blue'
+                    }`}>
+                        {u.role}
+                    </span>
+                </td>
+                <td className="px-6 py-4 text-xs font-bold text-gray-500" title={unit.path}>
+                    {unit.name}
+                </td>
+                <td className="px-6 py-4 text-right space-x-4 sticky right-0 bg-white group-hover:bg-gray-50 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.10)]">
+                    {!showArchived && (
+                        <>
+                            <button 
+                                onClick={() => handleResetPassword(u.id, u.name)} 
+                                disabled={isLoading}
+                                className="text-[10px] font-black uppercase text-orange-500 hover:text-orange-700 disabled:opacity-30"
+                                title="Reset user password to 123456"
+                            >
+                                Reset
+                            </button>
+                            <button 
+                                onClick={() => setActivationConfirm({ isOpen: true, userId: u.id, userName: u.name, action: u.isActive === false ? 'reactivate' : 'deactivate' })} 
+                                disabled={isLoading}
+                                className={`text-[10px] font-black uppercase disabled:opacity-30 ${u.isActive === false ? 'text-green-600 hover:text-green-800' : 'text-gray-400 hover:text-gray-600'}`}
+                                title={u.isActive === false ? "Reactivate account" : "Deactivate account"}
+                            >
+                                {u.isActive === false ? 'Reactivate' : 'Deactivate'}
+                            </button>
+                        </>
+                    )}
+                    <button 
+                        onClick={() => { setEditingUser(u); setModalOpen(true); }} 
+                        className={`text-[10px] font-black uppercase ${showArchived ? 'text-orange-600 hover:underline' : 'text-fgbmfi-blue hover:underline'}`}
+                    >
+                        {showArchived ? 'Reactivate' : 'Edit'}
+                    </button>
+                    {!showArchived && (
+                        <button 
+                            onClick={() => triggerDelete(u.id, u.name)} 
+                            disabled={isLoading}
+                            className="text-[10px] font-black uppercase text-red-400 hover:text-red-600 disabled:opacity-30"
+                        >
+                            Delete
+                        </button>
+                    )}
+                </td>
+            </tr>
+        );
     };
 
     return (
@@ -251,94 +402,79 @@ const UserManagementSection: React.FC<UserManagementSectionProps> = ({ orgData, 
                  </button>
             </div>
 
-            <div className="overflow-x-auto">
+            <UserRegistryToolbar
+                query={query}
+                onQueryChange={setQuery}
+                role={roleFilter}
+                onRoleChange={setRoleFilter}
+                total={users.length}
+                shown={filteredUsers.length}
+                showArchived={showArchived}
+                scopeLabel={scopeLabel}
+                searchRef={searchRef}
+                onClear={clearFilters}
+            />
+
+            <div className="overflow-auto max-h-[68vh]">
                 <table className="min-w-full divide-y divide-gray-100">
-                    <thead className="bg-gray-50 text-[10px] font-black uppercase text-gray-400">
+                    <thead className="bg-gray-50 text-[10px] font-black uppercase text-gray-400 sticky top-0 z-20">
                         <tr>
                             <th className="px-6 py-4 text-left">Details</th>
                             <th className="px-6 py-4 text-left">Designation</th>
                             <th className="px-6 py-4 text-left">Assigned Unit</th>
-                            <th className="px-6 py-4 text-right">Actions</th>
+                            <th className="px-6 py-4 text-right sticky right-0 z-30 bg-gray-50 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.10)]">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-100">
-                        {users.length > 0 ? users.map((u) => (
-                            <tr key={u.id} className={`hover:bg-gray-50/50 transition-colors ${showArchived ? 'opacity-75' : ''}`}>
-                                <td className="px-6 py-4">
-                                    <div className="flex items-center">
-                                        <div className="flex-shrink-0">
-                                            <div className="text-sm font-bold text-gray-900">{u.name}</div>
-                                            <div className="text-[10px] text-gray-400 font-medium">{u.email}</div>
-                                        </div>
-                                        {u.isActive === false && (
-                                            <span className="ml-3 px-2 py-0.5 bg-red-100 text-red-700 text-[8px] font-black uppercase rounded-full border border-red-200">
-                                                Inactive
+                        {groups.length > 0 ? groups.map((group) => {
+                            const isCollapsed = !!collapsedGroups[group.role];
+                            return (
+                                <React.Fragment key={group.role}>
+                                    <tr className="bg-gray-100/70">
+                                        <td colSpan={4} className="px-6 py-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleGroup(group.role)}
+                                                aria-expanded={!isCollapsed}
+                                                className="flex items-center text-[10px] font-black uppercase tracking-widest text-gray-500 hover:text-fgbmfi-blue transition-colors"
+                                            >
+                                                <Icon
+                                                    name="arrow-down"
+                                                    className={`w-3 h-3 mr-2 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
+                                                />
+                                                {group.role}
+                                                <span className="ml-2 px-2 py-0.5 rounded-full bg-white border border-gray-200 text-[9px] text-gray-500">
+                                                    {group.users.length}
+                                                </span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                    {!isCollapsed && group.users.map(renderUserRow)}
+                                </React.Fragment>
+                            );
+                        }) : (
+                            <tr>
+                                <td colSpan={4} className="px-6 py-20 text-center">
+                                    {users.length === 0 ? (
+                                        <span className="text-gray-300 font-bold uppercase text-[10px] tracking-widest">
+                                            {showArchived ? 'No Archived Officers Found' : 'No Registered Officers Found'}
+                                        </span>
+                                    ) : (
+                                        <div className="flex flex-col items-center gap-3">
+                                            <span className="text-gray-400 font-bold uppercase text-[10px] tracking-widest">
+                                                No officer matches "{query}"
                                             </span>
-                                        )}
-                                    </div>
-                                    {u.isActive === false && u.deactivatedAt && (
-                                        <div className="text-[8px] text-red-400 mt-1 font-bold italic">
-                                            Paused: {new Date(u.deactivatedAt).toLocaleDateString()}
-                                        </div>
-                                    )}
-                                    {u.isActive !== false && u.reactivatedAt && (
-                                        <div className="text-[8px] text-green-400 mt-1 font-bold italic">
-                                            Reactivated: {new Date(u.reactivatedAt).toLocaleDateString()}
-                                        </div>
-                                    )}
-                                </td>
-                                <td className="px-6 py-4">
-                                    <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
-                                        u.role === Role.FORMER_OFFICER 
-                                        ? 'bg-gray-100 text-gray-400' 
-                                        : 'bg-fgbmfi-blue/5 text-fgbmfi-blue'
-                                    }`}>
-                                        {u.role}
-                                    </span>
-                                </td>
-                                <td className="px-6 py-4 text-xs font-bold text-gray-500">{getUnitName(u)}</td>
-                                <td className="px-6 py-4 text-right space-x-4">
-                                    {!showArchived && (
-                                        <>
-                                            <button 
-                                                onClick={() => handleResetPassword(u.id, u.name)} 
-                                                disabled={isLoading}
-                                                className="text-[10px] font-black uppercase text-orange-500 hover:text-orange-700 disabled:opacity-30"
-                                                title="Reset user password to 123456"
+                                            <button
+                                                type="button"
+                                                onClick={clearFilters}
+                                                className="px-4 py-2 text-[10px] font-black uppercase tracking-widest text-fgbmfi-blue bg-fgbmfi-blue/5 rounded-xl hover:bg-fgbmfi-blue/10 transition-colors"
                                             >
-                                                Reset
+                                                Clear filters
                                             </button>
-                                            <button 
-                                                onClick={() => setActivationConfirm({ isOpen: true, userId: u.id, userName: u.name, action: u.isActive === false ? 'reactivate' : 'deactivate' })} 
-                                                disabled={isLoading}
-                                                className={`text-[10px] font-black uppercase disabled:opacity-30 ${u.isActive === false ? 'text-green-600 hover:text-green-800' : 'text-gray-400 hover:text-gray-600'}`}
-                                                title={u.isActive === false ? "Reactivate account" : "Deactivate account"}
-                                            >
-                                                {u.isActive === false ? 'Reactivate' : 'Deactivate'}
-                                            </button>
-                                        </>
-                                    )}
-                                    <button 
-                                        onClick={() => { setEditingUser(u); setModalOpen(true); }} 
-                                        className={`text-[10px] font-black uppercase ${showArchived ? 'text-orange-600 hover:underline' : 'text-fgbmfi-blue hover:underline'}`}
-                                    >
-                                        {showArchived ? 'Reactivate' : 'Edit'}
-                                    </button>
-                                    {!showArchived && (
-                                        <button 
-                                            onClick={() => triggerDelete(u.id, u.name)} 
-                                            disabled={isLoading}
-                                            className="text-[10px] font-black uppercase text-red-400 hover:text-red-600 disabled:opacity-30"
-                                        >
-                                            Delete
-                                        </button>
+                                        </div>
                                     )}
                                 </td>
                             </tr>
-                        )) : (
-                            <tr><td colSpan={4} className="px-6 py-20 text-center text-gray-300 font-bold uppercase text-[10px] tracking-widest">
-                                {showArchived ? 'No Archived Officers Found' : 'No Registered Officers Found'}
-                            </td></tr>
                         )}
                     </tbody>
                 </table>

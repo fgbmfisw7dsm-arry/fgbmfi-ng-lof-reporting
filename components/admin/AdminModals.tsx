@@ -124,6 +124,7 @@ export const UserFormModal: React.FC<{
     const [formData, setFormData] = useState<User>({ id: '', name: '', username: '', email: '', phone: '', password: '123456', role: Role.CHAPTER_PRESIDENT, unitId: '' });
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [emailConfirmOpen, setEmailConfirmOpen] = useState(false);
     
     useEffect(() => { 
         if (user) {
@@ -134,6 +135,7 @@ export const UserFormModal: React.FC<{
         }
         setIsSubmitting(false);
         setErrorMsg(null);
+        setEmailConfirmOpen(false);
     }, [user, isOpen]);
 
     if (!isOpen) return null;
@@ -156,22 +158,40 @@ export const UserFormModal: React.FC<{
         return sortByName(units);
     };
 
-    const handleFormSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsSubmitting(true);
-        setErrorMsg(null);
-
+    const buildPayload = (): User => {
         const finalPhone = formData.phone.startsWith('+234') 
             ? formData.phone 
             : `+234${formData.phone.replace(/^0/, '').replace(/[^0-9]/g, '')}`;
+        return { ...formData, phone: finalPhone };
+    };
 
+    const persist = async (payload: User) => {
+        setIsSubmitting(true);
+        setErrorMsg(null);
         try {
-            await onSave({ ...formData, phone: finalPhone }, user?.id);
+            await onSave(payload, user?.id);
         } catch (err: any) {
             setErrorMsg(err.message || "An error occurred during registration.");
         } finally {
             setIsSubmitting(false);
         }
+    };
+
+    const handleFormSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+
+        const payload = buildPayload();
+        const previousEmail = (user?.email || '').toLowerCase().trim();
+        const nextEmail = (payload.email || '').toLowerCase().trim();
+
+        // Changing the address an officer signs in with is destructive enough to
+        // deserve an explicit confirmation, so ask before the auth record moves.
+        if (user && previousEmail && nextEmail && previousEmail !== nextEmail) {
+            setEmailConfirmOpen(true);
+            return;
+        }
+
+        await persist(payload);
     };
 
     return (
@@ -205,11 +225,16 @@ export const UserFormModal: React.FC<{
                                     type="email" 
                                     value={formData.email} 
                                     onChange={e => setFormData({...formData, email: e.target.value.toLowerCase().trim()})} 
-                                    className={(user && !user.email.includes('@archived.lof')) ? disabledInputClass : inputClass} 
+                                    className={inputClass} 
                                     required 
                                     placeholder="officer@lof-nigeria.org" 
-                                    disabled={(!!user && !user.email.includes('@archived.lof')) || isSubmitting} 
+                                    disabled={isSubmitting} 
                                 />
+                                {user && (
+                                    <p className="mt-1 text-[9px] text-orange-600 font-bold uppercase tracking-tight italic leading-relaxed">
+                                        * This is the officer's login email. Changing it is confirmed before anything is saved.
+                                    </p>
+                                )}
                             </div>
                             <div>
                                 <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1 px-1">Phone Number</label>
@@ -265,6 +290,19 @@ export const UserFormModal: React.FC<{
                         </button>
                     </div>
                 </form>
+
+                <ConfirmationModal
+                    isOpen={emailConfirmOpen}
+                    onClose={() => setEmailConfirmOpen(false)}
+                    onConfirm={async () => {
+                        setEmailConfirmOpen(false);
+                        await persist(buildPayload());
+                    }}
+                    title="Change Login Email?"
+                    message={`"${formData.name}" will sign in with "${formData.email}" from their next login. Their account, reports and current session are unaffected. Make sure the officer knows the new address.`}
+                    confirmButtonText="Yes, Change Email"
+                    confirmButtonClass="bg-fgbmfi-blue"
+                />
             </div>
         </div>
     );
