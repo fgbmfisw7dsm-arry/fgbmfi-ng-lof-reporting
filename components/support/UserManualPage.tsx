@@ -61,11 +61,14 @@ const UserManualPage: React.FC = () => {
         };
 
         // CONTENT GENERATION
+        addParagraph("Recent updates: sign in with either your username or your registered email address. Event forms accept an optional comment, and each level can record a monthly observation that appears as the final row of its report and in exports.");
+
         addSectionTitle("1. Getting Started");
         addSubTitle("Login");
         addBullet("Launch the application.");
-        addBullet("Enter your assigned Username and Password.");
+        addBullet("Enter your assigned Username or your registered email address, then your Password.");
         addBullet("Click Login.");
+        addParagraph("Your assigned role determines what you can do. Posting roles (NP, RVP, DC, ND, FR and CP) submit event reports and their level's monthly observation; view-only roles (DBM, REC and NEC) can review reports but cannot submit.");
         
         addSubTitle("Change Password");
         addBullet("Click your Name/Profile Icon in the top-right corner.");
@@ -93,10 +96,13 @@ const UserManualPage: React.FC = () => {
         addSubTitle("Monthly Level Observation");
         addBullet("A separate card below the event form records your summary observation for the selected month.");
         addBullet("Choose the Reporting Month, write your observation, and click Save Observation. This is what appears as the last row of your level's report.");
+        addBullet("Level observations are separate from event figures and never change any totals. You can update or remove them from the same card.");
+        addBullet("Only the officer currently posted at a unit can add or edit that level's observation; everyone above sees it read-only.");
         y += 5;
 
         addSectionTitle("4. Viewing Reports (My Reports)");
         addParagraph("Navigate to the 'My Reports' tab to analyze data. The system uses a 'Latest Snapshot' logic for membership counts.");
+        addBullet("Views: Use the tabs to switch between Detailed Reports, Events Matrix, and My Submissions.");
 
         addSubTitle("Aggregated Summary");
         addBullet("This table shows a roll-up of data for all units under your supervision.");
@@ -104,23 +110,26 @@ const UserManualPage: React.FC = () => {
         addBullet("Scope Rows: Specific row for your own office's events combined with totals from subordinate units.");
         addBullet("Level Observation: The final row of the report shows the monthly summary observation written by the officer for the unit being viewed. Officers can add or edit their own observation directly from that row.");
         addBullet("Observations & Comments: Expand the panel below the table to read observations from subordinate levels and the comments attached to individual submissions.");
+        addBullet("Chapter History: When you filter to a single chapter, the Monthly Activity History table includes a Comments column for each event.");
 
         addSubTitle("Summary Events Matrix");
         addBullet("View a heatmap of activity types (Seminars, Rallies, etc.) across your entire jurisdiction.");
         addBullet("This view helps identify which event types are driving the most engagement.");
-        y += 5;
+
+        addSubTitle("Filtering Data");
         addBullet("Date Range: Use the Start Date and End Date inputs to view reports within a specific period.");
         addBullet("Unit Filters: Use the dropdowns (Region, District, Zone, etc.) to drill down.");
+        y += 5;
 
         addSubTitle("Exporting");
-        addBullet("Export PDF: Click to generate a formatted PDF document of the current view.");
-        addBullet("Export Excel: Click to download the current data table as a .csv file.");
+        addBullet("Export PDF: Generates the current view, including the level observation final row and the observations/comments appendix.");
+        addBullet("Export Excel: Downloads a .csv file; comments appear in their own column and the appendix follows the data rows.");
         y += 5;
 
         addSubTitle("My Submissions & Correcting Data");
         addBullet("Navigate to 'My Reports' and select the 'My Submissions' view tab.");
-        addBullet("This shows a list of all individual event reports you have submitted.");
-        addBullet("Edit: Click the pencil icon to correct data in a report.");
+        addBullet("This shows a list of all individual event reports you have submitted, with the comment attached to each one.");
+        addBullet("Edit: Click the pencil icon to correct data or update the comment on a report.");
         addBullet("Delete: Click the red trash icon to permanently remove an incorrect or zero-entry report.");
         y += 5;
 
@@ -130,6 +139,8 @@ const UserManualPage: React.FC = () => {
 
         addSectionTitle("Troubleshooting");
         addBullet("Empty Dashboard? Ensure you are viewing the current year.");
+        addBullet("Cannot add a level observation? Only the officer currently posted at that unit can record it; confirm your role and assigned unit with your Admin.");
+        addBullet("Observation missing from a report? Observations are recorded per month — check the Reporting Month and the report's date filter.");
 
         doc.save('LOF_User_Manual.pdf');
         setIsExporting(false);
@@ -158,14 +169,19 @@ const UserManualPage: React.FC = () => {
       
       <div id="manual-content" className="prose max-w-none text-gray-700">
         <h1 style={{color: '#003366', fontSize: '24px', fontWeight: 'bold', marginBottom: '16px'}}>FGBMFI Nigeria LOF Reporting App – User Manual</h1>
+
+        <p style={{backgroundColor: '#FFF8E1', border: '1px solid #FFE0B2', borderRadius: '8px', padding: '12px', marginBottom: '8px'}}>
+            <strong>Recent updates:</strong> sign in with either your username or your registered email address. Event forms accept an optional comment, and each level can record a monthly observation that appears as the final row of its report and in exports.
+        </p>
         
         <h2 style={{color: '#B71C1C', fontSize: '20px', marginTop: '24px', marginBottom: '12px', fontWeight: 'bold'}}>1. Getting Started</h2>
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Login</h3>
         <ol style={{marginLeft: '20px', listStyleType: 'decimal'}}>
             <li>Launch the application.</li>
-            <li>Enter your assigned <strong>Username</strong> and <strong>Password</strong>.</li>
+            <li>Enter your assigned <strong>Username</strong> or your registered <strong>email address</strong>, then your <strong>Password</strong>.</li>
             <li>Click <strong>Login</strong>.</li>
         </ol>
+        <p>Your assigned role determines what you can do. <strong>Posting roles</strong> (NP, RVP, DC, ND, FR and CP) submit event reports and their level's monthly observation; <strong>view-only roles</strong> (DBM, REC and NEC) can review reports but cannot submit.</p>
 
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Change Password</h3>
         <ol style={{marginLeft: '20px', listStyleType: 'decimal'}}>
@@ -200,10 +216,13 @@ const UserManualPage: React.FC = () => {
             <li>A separate card below the event form records your <strong>summary observation for the selected month</strong>.</li>
             <li>Choose the <strong>Reporting Month</strong>, write your observation, and click <strong>Save Observation</strong>.</li>
             <li>This observation becomes the <strong>last row</strong> of your level's report and is included in PDF/CSV exports.</li>
+            <li>Level observations are separate from event figures and never change any totals. You can update or remove them from the same card.</li>
+            <li>Only the officer currently posted at a unit can add or edit that level's observation; everyone above sees it read-only.</li>
         </ul>
 
         <h2 style={{color: '#B71C1C', fontSize: '20px', marginTop: '24px', marginBottom: '12px', fontWeight: 'bold'}}>4. Viewing Reports (My Reports)</h2>
         <p>Navigate to the <strong>My Reports</strong> tab to analyze data. The system uses a "Latest Snapshot" logic for membership counts to ensure you always see the most current figures.</p>
+        <p><strong>Views:</strong> Use the tabs to switch between <strong>Detailed Reports</strong>, <strong>Events Matrix</strong> and <strong>My Submissions</strong>.</p>
 
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Aggregated Summary</h3>
         <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
@@ -212,6 +231,7 @@ const UserManualPage: React.FC = () => {
             <li><strong>Scope Rows:</strong> You will see a specific row for your own office's events (e.g., "Area Events" or "District Events") combined with the totals from your subordinate units.</li>
             <li><strong>Totals:</strong> A highlighted <strong>TOTAL</strong> row at the bottom sums up all columns.</li>
             <li><strong>Level Observation:</strong> The final row of the report shows the monthly summary observation written by the officer for the unit being viewed. Officers can add or edit their own observation directly from that row.</li>
+            <li><strong>Chapter History:</strong> When you filter to a single chapter, the Monthly Activity History table includes a <strong>Comments</strong> column for each event.</li>
         </ul>
 
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Observations &amp; Comments</h3>
@@ -235,14 +255,14 @@ const UserManualPage: React.FC = () => {
 
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Exporting</h3>
         <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
-            <li><strong>Export PDF:</strong> Click to generate a formatted PDF document of the current view.</li>
-            <li><strong>Export Excel:</strong> Click to download the current data table as a <code>.csv</code> file compatible with Excel.</li>
+            <li><strong>Export PDF:</strong> Generates the current view, including the level observation final row and the observations/comments appendix.</li>
+            <li><strong>Export Excel:</strong> Downloads a <code>.csv</code> file compatible with Excel; comments appear in their own column and the appendix follows the data rows.</li>
         </ul>
 
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>My Submissions & Correcting Data</h3>
-        <p>In the <strong>My Reports</strong> tab, use the <strong>My Submissions</strong> view to manage your data:</p>
+        <p>In the <strong>My Reports</strong> tab, use the <strong>My Submissions</strong> view to manage your data. Each row shows the comment attached to that event.</p>
         <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
-            <li><strong>Edit:</strong> Use the <strong>pencil icon</strong> to update figures for an existing report.</li>
+            <li><strong>Edit:</strong> Use the <strong>pencil icon</strong> to update figures or the comment on an existing report.</li>
             <li><strong>Delete:</strong> Use the <strong>red trash icon</strong> to permanently delete reports that were entered in error (e.g., duplicated entries or entries that have been cleared to zero).</li>
         </ul>
 
@@ -257,6 +277,8 @@ const UserManualPage: React.FC = () => {
         <h2 style={{color: '#B71C1C', fontSize: '20px', marginTop: '24px', marginBottom: '12px', fontWeight: 'bold'}}>Troubleshooting</h2>
         <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
             <li><strong>Empty Dashboard?</strong> Ensure you are viewing the current year, as the dashboard filters for the current year by default. Check "My Reports" for historical data.</li>
+            <li><strong>Cannot add a level observation?</strong> Only the officer currently posted at that unit can record it. Confirm your role and assigned unit with your Admin.</li>
+            <li><strong>Observation missing from a report?</strong> Observations are recorded per month — check the Reporting Month and the report's date filter.</li>
         </ul>
       </div>
     </div>

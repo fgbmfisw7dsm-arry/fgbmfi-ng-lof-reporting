@@ -145,7 +145,8 @@
 | `ReportsAppendix.tsx` | Collapsible read-only appendix: subordinate observations + comments on submissions | ✅ Created |
 | `EventReportList.tsx` | Comment preview under the event type in My Submissions | ✅ Updated |
 | `exportService.ts` | Optional `ReportNarrative`; observation appended as a full-width final row; PDF/CSV appendix tables; Comments column on non-aggregated exports | ✅ Updated |
-| `UserManualPage.tsx`, `ARCHITECTURE.md`, `AGENTS.md` | Documented the two narrative layers, permissions and deploy order | ✅ Updated |
+| `UserManualPage.tsx`, `AdminManualPage.tsx` | Revised both manuals: username-or-email login, role capabilities, per-event comments, monthly observations and the report appendix, read-only admin oversight, officer search/scope, login-email changes, deactivate vs archive, and maintenance/wipe behaviour for the new records (PDF + on-screen content) | ✅ Updated |
+| `ARCHITECTURE.md`, `AGENTS.md` | Documented the two narrative layers, permissions and deploy order | ✅ Updated |
 
 #### Verification
 - `npm run lint` (tsc `--noEmit`) ✅ 0 errors
