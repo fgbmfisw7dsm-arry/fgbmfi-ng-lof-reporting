@@ -68,6 +68,20 @@ const isMissingRemarksColumn = (error: any): boolean => {
         && message.includes('remarks');
 };
 
+const wipeRpcError = (error: any): Error => {
+    const message = (error?.message || '').toLowerCase();
+    if (error?.code === 'PGRST202' || message.includes('could not find the function')) {
+        return new Error("Scoped wipe is not enabled on this database yet. Run supabase/admin_wipe_scope.sql in the Supabase SQL Editor, then retry.");
+    }
+    if (message.includes('access denied')) {
+        return new Error(`Wipe blocked: ${error.message}`);
+    }
+    if (error?.code === '42501' || message.includes('permission denied')) {
+        return new Error("Wipe blocked: your account does not have permission for that scope.");
+    }
+    return new Error(`Wipe failed: ${error?.message || 'Unknown error'}`);
+};
+
 const observationWriteError = (error: any): Error => {
     const message = (error?.message || '').toLowerCase();
     if (isMissingObservationSchema(error)) {
@@ -770,36 +784,68 @@ export const apiService = {
   },
 
   archiveReportsByScope: async (scope: any, unitId: string, fromYear: number, toYear: number) => {
-      // In this implementation, 'Archiving' performs a pre-wipe validation 
-      // to ensure data exists and is accessible before the destructive wipe is allowed.
+      // 'Archiving' performs a pre-wipe validation: data must exist and be
+      // accessible before the destructive wipe is allowed. It counts both the
+      // event reports and the monthly observations the wipe will remove.
       const { descendantIds } = await apiService.getAllDescendantIds(unitId);
-      const { data, error, count } = await supabase
-        .from('event_reports')
-        .select('id', { count: 'exact', head: true })
-        .in('unit_id', descendantIds)
-        .gte('date_of_event', `${fromYear}-01-01`)
-        .lte('date_of_event', `${toYear}-12-31`);
-      
-      if (error) throw new Error(`Archival validation failed: ${error.message}`);
-      if (count === 0) throw new Error("No records found in this scope to archive/wipe.");
-      
-      return { success: true, count };
+      if (descendantIds.length === 0) throw new Error("No records found in this scope to archive/wipe.");
+
+      const [reportResult, observationResult] = await Promise.all([
+        supabase
+          .from('event_reports')
+          .select('id', { count: 'exact', head: true })
+          .in('unit_id', descendantIds)
+          .gte('date_of_event', `${fromYear}-01-01`)
+          .lte('date_of_event', `${toYear}-12-31`),
+        supabase
+          .from('level_observations')
+          .select('id', { count: 'exact', head: true })
+          .in('unit_id', descendantIds)
+          .gte('period_month', `${fromYear}-01-01`)
+          .lte('period_month', `${toYear}-12-31`)
+      ]);
+
+      if (reportResult.error) throw new Error(`Archival validation failed: ${reportResult.error.message}`);
+
+      let observationCount = 0;
+      if (observationResult.error) {
+          // A database without the observations table still validates reports.
+          if (!isMissingObservationSchema(observationResult.error)) {
+              throw new Error(`Archival validation failed: ${observationResult.error.message}`);
+          }
+      } else {
+          observationCount = observationResult.count || 0;
+      }
+
+      const reportCount = reportResult.count || 0;
+      if (reportCount + observationCount === 0) {
+          throw new Error("No records found in this scope to archive/wipe.");
+      }
+
+      return { success: true, count: reportCount + observationCount, reportCount, observationCount };
   },
 
-  deleteReportsByScope: async (scope: any, unitId: string, fromYear: number, toYear: number) => {
-      const { descendantIds } = await apiService.getAllDescendantIds(unitId);
-      if (descendantIds.length === 0) return { success: true, count: 0 };
-      
-      const { error, data } = await supabase
-        .from('event_reports')
-        .delete()
-        .in('unit_id', descendantIds)
-        .gte('date_of_event', `${fromYear}-01-01`)
-        .lte('date_of_event', `${toYear}-12-31`)
-        .select();
-        
-      if (error) throw new Error(`Scoped wipe failed: ${error.message}`);
-      return { success: true, count: data?.length || 0 };
+  deleteReportsByScope: async (_scope: any, unitId: string, fromYear: number, toYear: number) => {
+      // SECURITY: the RPC re-checks the caller's admin role and jurisdiction and
+      // deletes the reports + level observations in one transaction.
+      const { data, error } = await supabase.rpc('admin_wipe_scope', {
+          p_scope_unit: (unitId || 'national').trim(),
+          p_from_year: fromYear,
+          p_to_year: toYear
+      });
+
+      if (error) throw wipeRpcError(error);
+
+      const result = (data || {}) as { reports?: number; observations?: number };
+      const reportCount = Number(result.reports || 0);
+      const observationCount = Number(result.observations || 0);
+
+      return {
+          success: true,
+          count: reportCount + observationCount,
+          reportCount,
+          observationCount
+      };
   },
 
   submitEventReport: async (r: any) => {
@@ -842,12 +888,24 @@ export const apiService = {
   },
 
   clearAllData: async () => {
-      const { error } = await supabase
-        .from('event_reports')
-        .delete()
-        .neq('id', '0');
-        
-      if (error) throw new Error(`Global wipe failed: ${error.message}`);
-      return { success: true };
+      // SECURITY: the RPC only permits a NATIONAL scope for a National Admin.
+      const { data, error } = await supabase.rpc('admin_wipe_scope', {
+          p_scope_unit: 'NATIONAL',
+          p_from_year: 1900,
+          p_to_year: 3000
+      });
+
+      if (error) throw wipeRpcError(error);
+
+      const result = (data || {}) as { reports?: number; observations?: number };
+      const reportCount = Number(result.reports || 0);
+      const observationCount = Number(result.observations || 0);
+
+      return {
+          success: true,
+          count: reportCount + observationCount,
+          reportCount,
+          observationCount
+      };
   }
 };

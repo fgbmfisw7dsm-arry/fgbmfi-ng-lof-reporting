@@ -90,6 +90,7 @@ fgbmfi-nigeria-lof-reporting-app/
 │   ├── admin_update_login_email.sql # Auth email RPC + unit scope helper (+ RLS template)
 │   ├── profiles_rls_scoping.sql     # Username-login RPC + scoped `profiles` SELECT policy
 │   ├── level_observations.sql       # event_reports.remarks + level_observations table/RLS
+│   ├── admin_wipe_scope.sql         # Atomic year-end wipe RPC (reports + observations)
 │   └── release_archived_login_emails.sql # Frees real emails held by archived profiles
 ├── .env.example                     # Committed template for environment variables
 ├── AGENTS.md                        # This file
@@ -190,7 +191,10 @@ NATIONAL
 - **Reset password:** `admin_reset_password` RPC → `123456`.
 
 ### 4. Year-end maintenance
-- `archiveReportsByScope` = **validation only** (count check); `deleteReportsByScope` performs the actual scoped wipe; `clearAllData` global wipe (`.neq('id','0')`).
+- `archiveReportsByScope` = **validation only**; it counts matching event reports **and** level observations before enabling the wipe.
+- `deleteReportsByScope` calls the `admin_wipe_scope(scope_unit, from_year, to_year)` RPC, which re-checks the admin role/jurisdiction and deletes reports, their comments and level observations in one transaction.
+- `clearAllData` = the same RPC with `NATIONAL` scope (National Admin only). The global Danger Zone is hidden for Regional/District Admins.
+- Requires `supabase/admin_wipe_scope.sql` to be deployed; the client surfaces a "not enabled" message otherwise.
 
 ### 5. Narrative layer (comments + level observations)
 - **Per submission:** `event_reports.remarks` (optional, trimmed, `null` when empty). Mapped in `submitEventReport` / `updateEventReport` / both report getters — missing it in the getter silently wipes it on edit.
@@ -203,6 +207,11 @@ NATIONAL
 - PDF: jsPDF + `autoTable`, FGBMFI blue header, bold highlight for `GRAND TOTAL SUMMARY` row; optional `ReportNarrative` appends the observation row and appendix tables.
 - CSV: quoted metadata header rows + data rows, Blob download; non-aggregated exports carry a Comments column.
 - Excel (xlsx): only in `SummaryEventsMatrix.tsx`.
+
+### 7. Reporting period (year separation)
+- The Reports page initialises `startDate`/`endDate` to the current calendar year and offers a **Reporting Year** selector (current → 2024, plus All Years); manual dates show as a Custom Range.
+- The Dashboard is always year-filtered. Observations are month-keyed and only fetched when their month falls inside the report range, so a new year starts clean without deleting history.
+- Do not reintroduce an unfiltered default; it mixes prior years into the new year's report.
 
 ## Code Conventions
 

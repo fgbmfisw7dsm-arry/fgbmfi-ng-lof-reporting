@@ -90,7 +90,7 @@ const AdminPage: React.FC = () => {
                 <>
                     {activeTab === 'users' && <UserManagementSection orgData={orgData} users={users} setUsers={setUsers} />}
                     {activeTab === 'org' && <OrgSetupSection orgData={orgData} setOrgData={setOrgData} users={users} setUsers={setUsers} forceRefresh={forceUpdate} />}
-                    {activeTab === 'maintenance' && <MaintenanceSection forceUpdate={forceUpdate} />}
+                    {activeTab === 'maintenance' && <MaintenanceSection forceUpdate={forceUpdate} currentUser={user} />}
                     {activeTab === 'manual' && <AdminManualPage />}
                 </>
             )}

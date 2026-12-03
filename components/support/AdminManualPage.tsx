@@ -83,7 +83,8 @@ const AdminManualPage: React.FC = () => {
         addBullet("Scoped Maintenance Console: Perform targeted data cleanup for specific Regions, Districts, or National scope.");
         addBullet("Archive Step: Select a scope and year range, then click 'Archive Data'. This is a safety confirmation, not a backup file — download any PDF/CSV exports you need first.");
         addBullet("Wipe Step: After archival, the 'Wipe Original Data' button becomes active. Click it to permanently delete the selected records.");
-        addBullet("What is removed: event reports and the comments attached to them. Monthly level observations are stored separately and are preserved; only the officer posted at that unit can update or remove them.");
+        addBullet("What is removed: event reports, the comments attached to them, and the monthly level observations for the selected scope and years.");
+        addBullet("Atomic wipe: reports and observations are removed together in one transaction, so the period is left clean rather than half-deleted.");
         addBullet("Global System Wipe: Use with extreme caution. This wipes ALL event reports across the entire organization while preserving users and setup.");
         y += 5;
 
@@ -128,6 +129,7 @@ const AdminManualPage: React.FC = () => {
         addBullet("Empty Dashboard? Ensure you are viewing the current year.");
         addBullet("Level observations not saving? Confirm the latest database script (supabase/level_observations.sql) has been run in the Supabase SQL Editor.");
         addBullet("Officer cannot see 'Add Observation'? Only posting roles (NP, RVP, DC, ND, FR, CP) can record one, and only for their own assigned unit.");
+        addBullet("Year-end wipe blocked or 'not enabled'? Run the latest database script (supabase/admin_wipe_scope.sql) in the Supabase SQL Editor. Regional and District Admins can only wipe their own jurisdiction; the global wipe is National Admin only.");
         addBullet("Re-added officer reported as 'already registered'? Archiving releases the old login email; if the message persists, the old auth account predates the fix — run the archived-email release script or use another address.");
         y += 5;
 
@@ -195,7 +197,8 @@ const AdminManualPage: React.FC = () => {
             <li><strong>Scoped Maintenance Console:</strong> Allows for targeted deletion of reporting data for specific scopes (National, Region, District) and year ranges.</li>
             <li><strong>Archive Step:</strong> Select your target scope and year range, then click <strong>Archive Data</strong>. This is a safety confirmation, not a backup file — download any PDF/CSV exports you need first.</li>
             <li><strong>Wipe Step:</strong> Once archival is confirmed, the <strong>Wipe Original Data</strong> button will activate. Clicking this permanently removes the selected records from the cloud registry.</li>
-            <li><strong>What is removed:</strong> Event reports and the comments attached to them. Monthly level observations are stored separately and are preserved; only the officer posted at that unit can update or remove them.</li>
+            <li><strong>What is removed:</strong> Event reports, their comments, and the monthly level observations for the selected scope and years.</li>
+            <li><strong>Atomic wipe:</strong> Reports and observations are removed together in one transaction, so the period is left clean rather than half-deleted.</li>
             <li><strong>Global System Wipe (Danger):</strong> Use this only for a full system reset. It wipes all event reports across the entire organization but preserves user accounts and organizational structure. <strong>This cannot be undone.</strong></li>
         </ul>
 
@@ -257,6 +260,7 @@ const AdminManualPage: React.FC = () => {
             <li><strong>Empty Dashboard?</strong> Ensure you are viewing the current year, as the dashboard filters for the current year by default. Check "My Reports" for historical data.</li>
             <li><strong>Level observations not saving?</strong> Confirm the latest database script (<code>supabase/level_observations.sql</code>) has been run in the Supabase SQL Editor.</li>
             <li><strong>Officer cannot see "Add Observation"?</strong> Only posting roles (NP, RVP, DC, ND, FR, CP) can record one, and only for their own assigned unit.</li>
+            <li><strong>Year-end wipe blocked or "not enabled"?</strong> Run the latest database script (<code>supabase/admin_wipe_scope.sql</code>) in the Supabase SQL Editor. Regional and District Admins can only wipe their own jurisdiction; the global wipe is National Admin only.</li>
             <li><strong>Re-added officer reported as "already registered"?</strong> Archiving releases the old login email; if the message persists, the old auth account predates the fix — run the archived-email release script or use another address.</li>
         </ul>
       </div>

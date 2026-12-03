@@ -104,6 +104,7 @@ level_observations: id UUID PK
 
 ### RPC
 - `admin_reset_password(target_user_id, new_password)` — admin password reset.
+- `admin_wipe_scope(scope_unit, from_year, to_year)` — atomic year-end wipe of event reports + level observations; re-checks the caller's admin role and jurisdiction (`supabase/admin_wipe_scope.sql`).
 
 ### Key Column Conventions
 - `unit_id` is always stored and compared **UPPERCASE + trimmed**.
@@ -179,13 +180,13 @@ NATIONAL
   - `level_observations` — one monthly summary observation per unit, written by the officer posted at that unit. Rendered by `LevelObservationPanel` as the **final row** of that level's report (after `GRAND TOTAL SUMMARY`). The "Observations & Comments from Submissions" appendix (`ReportsAppendix`) surfaces subordinate observations and submission comments read-only.
   - Editing is restricted to the officer currently posted at the viewed unit; admins and view-only roles read only. Observations are month-keyed and filtered by the report's date range.
 - `SummaryEventsMatrix`: event-type × unit heatmap; **Excel export via `xlsx`**.
-- Filters: date range (start/end), unit drill-down (region/district/zone/area/chapter), reporting officer.
+- Filters: **Reporting Year (defaults to the current year, with All Years)**, date range (start/end), unit drill-down (region/district/zone/area/chapter), reporting officer. A new year therefore starts clean without deleting history.
 - Exports (PDF/CSV) via `exportService`; metadata header rows; `GRAND TOTAL SUMMARY` highlighted row; the level observation is appended as a full-width final row and the appendix is exported as supporting tables.
 
 ### Year-end Maintenance
-- `archiveReportsByScope` = validation-only count check (safety gate).
-- `deleteReportsByScope` = the actual scoped wipe.
-- `clearAllData` = global wipe (`.neq('id','0')`).
+- `archiveReportsByScope` = validation-only count check over **event reports + level observations** (safety gate).
+- `deleteReportsByScope` = the `admin_wipe_scope` RPC: deletes reports, their comments and observations for the scope/year range atomically after an in-database role/scope check.
+- `clearAllData` = the same RPC with `NATIONAL` scope; the UI only offers the global Danger Zone to National Admins.
 
 ---
 

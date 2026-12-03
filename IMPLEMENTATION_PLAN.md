@@ -171,6 +171,48 @@
 
 ---
 
+### Session 5 — Dec 3, 2026: Reporting-Year Separation + Atomic Year-End Wipe
+
+**Goal:** make a new reporting year start clean on screen (without deleting history) and make the year-end wipe remove the monthly level observations together with the event reports, in one transaction.
+
+#### What Was Delivered
+
+| Item | Type | Status |
+|------|------|--------|
+| `ReportsPage.tsx` | Filters initialise to the **current calendar year**; the scope-resolution effect now merges only the unit keys so a chosen year is never overwritten | ✅ Updated |
+| `ReportFiltersSection.tsx` | New **Reporting Year** selector (current → 2024, plus **All Years**; manual dates show as **Custom Range**) | ✅ Updated |
+| `apiService.archiveReportsByScope` | Validation now counts **event reports + level observations** for the scope/year range | ✅ Updated |
+| `apiService.deleteReportsByScope` | Calls the new `admin_wipe_scope` RPC (reports + observations, atomic, role/scope re-checked) | ✅ Updated |
+| `apiService.clearAllData` | Same RPC with `NATIONAL` scope; no more `.neq('id','0')` client-side delete | ✅ Updated |
+| `supabase/admin_wipe_scope.sql` | SECURITY DEFINER RPC: resolves the scope subtree, deletes reports + observations in one transaction, returns counts; National Admin only for national scope | ✅ Created |
+| `MaintenanceSection.tsx` | Shows report/observation counts; defaults the year range to the closing year; hides the national scope and the global Danger Zone for Regional/District Admins; year-end guidance updated | ✅ Updated |
+| `AdminPage.tsx` | Passes the signed-in admin into the maintenance console | ✅ Updated |
+| `UserManualPage.tsx`, `AdminManualPage.tsx` | Documented the default reporting year, the year selector, the two-record wipe and the new SQL script | ✅ Updated |
+| `AGENTS.md`, `ARCHITECTURE.md` | Documented the reporting-period convention and the wipe RPC | ✅ Updated |
+
+#### Verification
+- `npm run lint` (tsc `--noEmit`) ✅ 0 errors
+- `npm run build` ✅ (Vite 5.4.21; pre-existing chunk-size warning only)
+
+#### Decisions
+- **Separation is display-level first:** reports open on the current year and observations are month-keyed, so 2026 entries never become 2027 entries. History is retained and reachable through the year selector / All Years.
+- **The wipe is atomic and server-authorized:** a SECURITY DEFINER RPC is used instead of a broad DELETE policy, so admins stay read-only on observations in the client API while the maintenance operation can still remove them.
+- **Non-national admins are constrained in the UI** (no national scope option, no global Danger Zone) and again in the RPC, which rejects out-of-jurisdiction scopes. Previously a "global" wipe from a Regional/District Admin was silently filtered by RLS to their subtree.
+- **The membership caveat is unchanged:** membership remains "latest per chapter within the selected year", so it starts at zero in the new year until the first CP report. Carrying a closing balance forward would be a separate product decision.
+- "All Years" remains available for historical review; it is an explicit choice, not the default.
+- The maintenance console now defaults the year range to the **closing year only** (previously it spanned last year → current year, which risked wiping new-year data in January).
+
+#### Blockers / User Actions
+- **Run `supabase/admin_wipe_scope.sql` before deploying this build**, otherwise the year-end wipe reports "not enabled".
+- The script depends on `level_observations` and `unit_in_scope()` (already deployed).
+
+#### Next Steps
+1. Verify a year-end cycle with a National Admin and a District Admin on a test scope.
+2. Confirm that a wiped year no longer shows its observation final row or appendix entries.
+3. Decide separately whether membership should carry the closing balance into the new year.
+
+---
+
 ## Feature History (git log → module map)
 
 | Module | Feature | Landed commits |
@@ -180,6 +222,7 @@
 | Reports (My Reports) | Delete-my-submission, report scoping, office events reports, standardized updates | `9555bcb`, `45a6778`, `f86dd12`, `008ea4a`-`4e4d40c` |
 | Reports (Matrix) | Summary Events Matrix alignment | `dc699c9` |
 | Reports (Narrative) | Per-submission comments + monthly level observations (final report row, appendix, exports) | Session 4 |
+| Reporting period | Current-year default + Reporting Year selector; atomic year-end wipe (reports + observations) | Session 5 |
 | Admin | Year-end update, admin maintenance (archive validation / scoped wipe / clear all) | `c97c15f`, `450bfcf` |
 | Access | Access to ENDs (National Executive Council) corrections | `00132f3` |
 | Build fix | Phantom-legacy-file neutralisation (Vercel deploy errors) | `f03ec6d`, `bc5e7fb` |
@@ -194,8 +237,8 @@
 | Login (username-or-email, reset connection) | ✅ Working |
 | Dashboard (totals, growth trend, breakdown drill-down) | ✅ Working |
 | Forms (event outcome entry; membership field for CP; per-event comments; monthly level observation) | ✅ Working |
-| Reports (aggregated summary, observation final row, comments appendix, matrix, edits/deletes, PDF/CSV/Excel) | ✅ Working |
-| Admin (org setup, officer lifecycle, year-end maintenance) | ✅ Working |
+| Reports (aggregated summary, current-year default + year selector, observation final row, comments appendix, matrix, edits/deletes, PDF/CSV/Excel) | ✅ Working |
+| Admin (org setup, officer lifecycle, atomic year-end maintenance incl. observations) | ✅ Working |
 | Manuals + Change Password | ✅ Working |
 | Config via env vars (`VITE_SUPABASE_*`) | ✅ Session 1 |
 | Repository hygiene (SSH keys out of tracking) | ✅ Session 1 |

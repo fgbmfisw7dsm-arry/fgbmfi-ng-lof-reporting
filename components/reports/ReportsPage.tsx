@@ -55,14 +55,19 @@ const ReportsPage: React.FC = () => {
     regions: Region[], districts: District[], zones: Zone[], areas: Area[], chapters: Chapter[]
   }>({ regions: [], districts: [], zones: [], areas: [], chapters: [] });
 
-  const [filters, setFilters] = useState({
-    regionId: null as string | null,
-    districtId: null as string | null,
-    zoneId: null as string | null,
-    areaId: null as string | null,
-    chapterId: null as string | null,
-    startDate: '',
-    endDate: '',
+  // Reports open on the current reporting year so a new year starts clean.
+  // Use the Reporting Year selector to review a previous year or All Years.
+  const [filters, setFilters] = useState(() => {
+    const year = new Date().getFullYear();
+    return {
+        regionId: null as string | null,
+        districtId: null as string | null,
+        zoneId: null as string | null,
+        areaId: null as string | null,
+        chapterId: null as string | null,
+        startDate: `${year}-01-01`,
+        endDate: `${year}-12-31`,
+    };
   });
 
   useEffect(() => {
@@ -75,7 +80,7 @@ const ReportsPage: React.FC = () => {
 
             if (user && user.unitId.trim().toUpperCase() !== 'NATIONAL') {
                 const normUnitId = user.unitId.trim().toUpperCase();
-                let initialFilters = { ...filters };
+                let scopeKeys: Partial<typeof filters> = {};
 
                 const findAncestors = () => {
                     const chapter = chaps.find(c => c.id.trim().toUpperCase() === normUnitId);
@@ -83,35 +88,36 @@ const ReportsPage: React.FC = () => {
                         const area = areas.find(a => a.id === chapter.areaId);
                         const zone = zones.find(z => z.id === area?.zoneId);
                         const district = dists.find(d => d.id === zone?.districtId);
-                        initialFilters = { ...initialFilters, regionId: district?.regionId || null, districtId: district?.id || null, zoneId: zone?.id || null, areaId: area?.id || null, chapterId: chapter.id };
+                        scopeKeys = { regionId: district?.regionId || null, districtId: district?.id || null, zoneId: zone?.id || null, areaId: area?.id || null, chapterId: chapter.id };
                         return;
                     }
                     const area = areas.find(a => a.id.trim().toUpperCase() === normUnitId);
                     if (area) {
                         const zone = zones.find(z => z.id === area.zoneId);
                         const district = dists.find(d => d.id === zone?.districtId);
-                        initialFilters = { ...initialFilters, regionId: district?.regionId || null, districtId: district?.id || null, zoneId: zone?.id || null, areaId: area.id };
+                        scopeKeys = { regionId: district?.regionId || null, districtId: district?.id || null, zoneId: zone?.id || null, areaId: area.id };
                         return;
                     }
                     const zone = zones.find(z => z.id.trim().toUpperCase() === normUnitId);
                     if (zone) {
                         const district = dists.find(d => d.id === zone.districtId);
-                        initialFilters = { ...initialFilters, regionId: district?.regionId || null, districtId: district?.id || null, zoneId: zone.id };
+                        scopeKeys = { regionId: district?.regionId || null, districtId: district?.id || null, zoneId: zone.id };
                         return;
                     }
                     const district = dists.find(d => d.id.trim().toUpperCase() === normUnitId);
                     if (district) {
-                        initialFilters = { ...initialFilters, regionId: district.regionId, districtId: district.id };
+                        scopeKeys = { regionId: district.regionId, districtId: district.id };
                         return;
                     }
                     const region = regs.find(r => r.id.trim().toUpperCase() === normUnitId);
                     if (region) {
-                        initialFilters = { ...initialFilters, regionId: region.id };
+                        scopeKeys = { regionId: region.id };
                     }
                 };
 
                 findAncestors();
-                setFilters(initialFilters);
+                // Merge only the unit scope so a year/date choice is never overwritten.
+                setFilters(prev => ({ ...prev, ...scopeKeys }));
             }
         } catch (e) { console.error("Org Registry Sync Failed", e); }
     };
@@ -175,6 +181,14 @@ const ReportsPage: React.FC = () => {
 
   const handleDateChange = (key: 'startDate' | 'endDate', value: string) => {
       setFilters(prev => ({ ...prev, [key]: value }));
+  };
+
+  const handleYearChange = (year: number | 'all') => {
+      setFilters(prev => ({
+          ...prev,
+          startDate: year === 'all' ? '' : `${year}-01-01`,
+          endDate: year === 'all' ? '' : `${year}-12-31`,
+      }));
   };
 
   const breakdownData = useMemo(() => {
@@ -630,7 +644,7 @@ const ReportsPage: React.FC = () => {
         </div>
       </div>
 
-      <ReportFiltersSection filters={filters} handleFilterChange={handleFilterChange} handleDateChange={handleDateChange} />
+      <ReportFiltersSection filters={filters} handleFilterChange={handleFilterChange} handleDateChange={handleDateChange} handleYearChange={handleYearChange} />
       
       {loading ? ( 
         <div className="p-20 text-center">

@@ -117,6 +117,8 @@ const UserManualPage: React.FC = () => {
         addBullet("This view helps identify which event types are driving the most engagement.");
 
         addSubTitle("Filtering Data");
+        addParagraph("Reports open on the current reporting year. Use the Reporting Year selector to review a previous year, or choose All Years. The Start/End Date inputs can narrow the period further.");
+        addBullet("Reporting Year: Choose a year to see that year's reports and observations; previous years are never mixed into the current year by default.");
         addBullet("Date Range: Use the Start Date and End Date inputs to view reports within a specific period.");
         addBullet("Unit Filters: Use the dropdowns (Region, District, Zone, etc.) to drill down.");
         y += 5;
@@ -248,7 +250,9 @@ const UserManualPage: React.FC = () => {
         </ul>
 
         <h3 style={{fontSize: '18px', fontWeight: 'bold', marginTop: '16px', marginBottom: '8px'}}>Filtering Data</h3>
+        <p>Reports open on the <strong>current reporting year</strong>. Use the <strong>Reporting Year</strong> selector to review a previous year, or choose <strong>All Years</strong>.</p>
         <ul style={{marginLeft: '20px', listStyleType: 'disc'}}>
+            <li><strong>Reporting Year:</strong> Choose a year to see that year's reports and observations; previous years are never mixed into the current year by default.</li>
             <li><strong>Date Range:</strong> Use the <strong>Start Date</strong> and <strong>End Date</strong> inputs to view reports within a specific period.</li>
             <li><strong>Unit Filters:</strong> Use the dropdowns (Region, District, Zone, etc.) to drill down to specific locations.</li>
         </ul>

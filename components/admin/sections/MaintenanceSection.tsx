@@ -2,18 +2,24 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { apiService } from '../../../services/apiService';
 import { DataContext } from '../../../context/DataContext';
-import { Region, District } from '../../../types';
+import { Region, District, Role, User } from '../../../types';
 import Icon from '../../ui/Icon';
 import { ConfirmationModal } from '../AdminModals';
 
-const MaintenanceSection: React.FC<{ forceUpdate: () => void }> = ({ forceUpdate }) => {
+const MaintenanceSection: React.FC<{ forceUpdate: () => void; currentUser?: User }> = ({ forceUpdate, currentUser }) => {
     const { refreshData } = useContext(DataContext);
+    const isNationalAdmin = currentUser?.role === Role.NATIONAL_ADMIN;
     
-    // Scoping State
-    const [scope, setScope] = useState<'all' | 'region' | 'district'>('all');
+    // Scoping State — non-national admins start in their own jurisdiction.
+    const [scope, setScope] = useState<'all' | 'region' | 'district'>(
+        currentUser?.role === Role.NATIONAL_ADMIN
+            ? 'all'
+            : currentUser?.role === Role.DISTRICT_ADMIN ? 'district' : 'region'
+    );
     const [targetId, setTargetId] = useState('');
+    // Year-end cleanup targets the closing year by default (not a two-year span).
     const [fromYear, setFromYear] = useState(new Date().getFullYear() - 1);
-    const [toYear, setToYear] = useState(new Date().getFullYear());
+    const [toYear, setToYear] = useState(new Date().getFullYear() - 1);
     
     // Registry Data for Dropdowns
     const [regions, setRegions] = useState<Region[]>([]);
@@ -48,9 +54,12 @@ const MaintenanceSection: React.FC<{ forceUpdate: () => void }> = ({ forceUpdate
         setStatusMessage(null);
         setConfirmAction(null);
         try {
-            await apiService.archiveReportsByScope(scope, targetId || 'national', fromYear, toYear);
+            const result = await apiService.archiveReportsByScope(scope, targetId || 'national', fromYear, toYear);
             setArchivedSuccessfully(true);
-            setStatusMessage({ text: `Archive confirmed for ${scope.toUpperCase()} scope (${fromYear}-${toYear}). Scoped wipe is now available for this selection.`, type: 'success' });
+            setStatusMessage({
+                text: `Archive confirmed for ${scope.toUpperCase()} scope (${fromYear}-${toYear}): ${result.reportCount} report(s) and ${result.observationCount} observation(s) ready to wipe.`,
+                type: 'success'
+            });
             refreshData();
         } catch (e: any) {
             setStatusMessage({ text: `Archival failed: ${e.message}`, type: 'error' });
@@ -64,8 +73,11 @@ const MaintenanceSection: React.FC<{ forceUpdate: () => void }> = ({ forceUpdate
         setStatusMessage(null);
         setConfirmAction(null);
         try {
-            await apiService.deleteReportsByScope(scope, targetId || 'national', fromYear, toYear);
-            setStatusMessage({ text: `Data wipe complete for ${scope.toUpperCase()} (${fromYear}-${toYear}). Records removed from cloud registry.`, type: 'success' });
+            const result = await apiService.deleteReportsByScope(scope, targetId || 'national', fromYear, toYear);
+            setStatusMessage({
+                text: `Data wipe complete for ${scope.toUpperCase()} (${fromYear}-${toYear}). Removed ${result.reportCount} report(s) and ${result.observationCount} observation(s).`,
+                type: 'success'
+            });
             setArchivedSuccessfully(false); // Reset to force new archive before next wipe
             refreshData();
         } catch (e: any) {
@@ -79,8 +91,11 @@ const MaintenanceSection: React.FC<{ forceUpdate: () => void }> = ({ forceUpdate
         setIsLoading(true);
         setConfirmAction(null);
         try {
-            await apiService.clearAllData();
-            setStatusMessage({ text: 'The entire organization registry has been wiped clean.', type: 'success' });
+            const result = await apiService.clearAllData();
+            setStatusMessage({
+                text: `The entire organization registry has been wiped clean (${result.reportCount} reports, ${result.observationCount} observations).`,
+                type: 'success'
+            });
             refreshData();
         } catch (e: any) {
             setStatusMessage({ text: `Global wipe failed: ${e.message}`, type: 'error' });
@@ -115,7 +130,7 @@ const MaintenanceSection: React.FC<{ forceUpdate: () => void }> = ({ forceUpdate
                     <div>
                         <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 px-1">Target Scope</label>
                         <select value={scope} onChange={(e) => { setScope(e.target.value as any); setTargetId(''); setArchivedSuccessfully(false); }} className={inputClass}>
-                            <option value="all">National (All)</option>
+                            {isNationalAdmin && <option value="all">National (All)</option>}
                             <option value="region">Specific Region</option>
                             <option value="district">Specific District</option>
                         </select>
@@ -182,29 +197,31 @@ const MaintenanceSection: React.FC<{ forceUpdate: () => void }> = ({ forceUpdate
                     <ul className="list-disc list-inside space-y-2 ml-2">
                         <li><strong>Review Previous Year:</strong> Use the Year Selector on the Dashboard to verify final totals for the closing year.</li>
                         <li><strong>Archive Data:</strong> Use the Scoped Maintenance Console above to archive the previous year's data for your records.</li>
-                        <li><strong>Wipe (Optional):</strong> If you wish to clear the active database of old records, you may perform a Scoped Wipe after archiving. Note that this will remove the data from historical reports.</li>
+                        <li><strong>Wipe (Optional):</strong> If you wish to clear the active database of old records, you may perform a Scoped Wipe after archiving. This removes the event reports, their comments, and the monthly observations for that period.</li>
                     </ul>
                 </div>
             </div>
 
-            <div className="bg-red-50 p-8 rounded-[2rem] border border-red-100">
-                <div className="flex items-center mb-6">
-                    <div className="p-3 bg-red-100 text-red-600 rounded-2xl mr-4">
-                        <Icon name="trash" className="w-6 h-6" />
+            {isNationalAdmin && (
+                <div className="bg-red-50 p-8 rounded-[2rem] border border-red-100">
+                    <div className="flex items-center mb-6">
+                        <div className="p-3 bg-red-100 text-red-600 rounded-2xl mr-4">
+                            <Icon name="trash" className="w-6 h-6" />
+                        </div>
+                        <div>
+                            <h4 className="text-xl font-black text-red-900 tracking-tight">Danger Zone</h4>
+                            <p className="text-xs font-bold text-red-400 uppercase tracking-widest">Global System Wipe</p>
+                        </div>
                     </div>
-                    <div>
-                        <h4 className="text-xl font-black text-red-900 tracking-tight">Danger Zone</h4>
-                        <p className="text-xs font-bold text-red-400 uppercase tracking-widest">Global System Wipe</p>
-                    </div>
+                    <p className="text-sm text-red-700/70 mb-6 leading-relaxed">The action below ignores filters and wipes the entire organizational reporting registry permanently, including level observations.</p>
+                    <button
+                        onClick={() => setConfirmAction({ type: 'clear-all', title: 'WIPE ALL SYSTEM DATA?', message: 'This will delete EVERY report and observation ever submitted by EVERY chapter and officer in the entire system. Are you absolutely certain?', isOpen: true })}
+                        className="w-full py-4 border-2 border-red-600 text-red-600 hover:bg-red-600 hover:text-white text-xs font-black uppercase tracking-widest rounded-2xl transition-all"
+                    >
+                        Wipe Global Registry Data
+                    </button>
                 </div>
-                <p className="text-sm text-red-700/70 mb-6 leading-relaxed">The action below ignores filters and wipes the entire organizational reporting registry permanently.</p>
-                <button 
-                    onClick={() => setConfirmAction({ type: 'clear-all', title: 'WIPE ALL SYSTEM DATA?', message: 'This will delete EVERY report ever submitted by EVERY chapter and officer in the entire system. Are you absolutely certain?', isOpen: true })}
-                    className="w-full py-4 border-2 border-red-600 text-red-600 hover:bg-red-600 hover:text-white text-xs font-black uppercase tracking-widest rounded-2xl transition-all"
-                >
-                    Wipe Global Registry Data
-                </button>
-            </div>
+            )}
 
             {confirmAction && (
                 <ConfirmationModal 
